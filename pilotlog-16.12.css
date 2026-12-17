@@ -1,4 +1,4 @@
-:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#111827;background:#f3f4f6}*{box-sizing:border-box}body{margin:0;padding-bottom:0;padding-left:84px}header{background:#0f172a;color:#fff;margin-left:-84px;padding:calc(18px + env(safe-area-inset-top)) 18px 18px calc(84px + 18px)}.header-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}h1{margin:0;font-size:26px}header p{margin:5px 0 0;color:#cbd5e1;font-size:13px}.version-badge{background:#2563eb;padding:6px 9px;border-radius:999px;font-weight:700;font-size:12px}main{max-width:1050px;margin:auto;padding:16px}.hidden{display:none!important}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.07)}.metric{text-align:center}.metric b{font-size:24px;display:block}.metric span,.small,.hint,.airport-info{font-size:12px;color:#6b7280}.section-title{font-weight:800;margin:18px 2px 8px}.section-title.inner{font-size:13px;margin-top:14px}.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.full{grid-column:1/-1}label{display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#374151}input,select,textarea{width:100%;border:1px solid #d1d5db;border-radius:10px;padding:11px;background:#fff;font-size:16px}input[readonly]{background:#f3f4f6;font-weight:700}textarea{min-height:72px;resize:vertical}[data-upper]{text-transform:uppercase}.airport-info{margin-top:4px;min-height:16px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions.top{margin-top:0}button,.filebtn{border:0;border-radius:10px;padding:10px 13px;font-weight:700;font-size:13px;cursor:pointer}.primary{background:#2563eb;color:#fff}.secondary{background:#e5e7eb;color:#111827}.danger{background:#fee2e2;color:#991b1b}.totals,.formula{margin-top:12px;background:#eff6ff;border-radius:10px;padding:10px;font-weight:700;font-size:13px}.flight,.rowitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #e5e7eb}.flight:last-child,.rowitem:last-child{border-bottom:0}.route{font-weight:800}.meta{text-align:right;font-size:13px;min-width:110px}.pill{display:inline-block;padding:3px 6px;margin:3px 3px 0 0;background:#e5e7eb;border-radius:999px;font-size:10px}.pill.green{background:#dcfce7;color:#166534}.pill.red{background:#fee2e2;color:#991b1b}.pill.amber{background:#fef3c7;color:#92400e}.empty{text-align:center;color:#9ca3af;padding:16px}.spaced{margin-top:12px}.hint{line-height:1.45;margin-bottom:8px}.list-actions{display:flex;gap:5px;justify-content:flex-end;margin-top:5px}.list-actions button{padding:6px 8px;font-size:11px}.stat-row{display:grid;grid-template-columns:1fr auto;gap:12px;padding:9px 0;border-bottom:1px solid #eee}.stat-row:last-child{border-bottom:0}.stat-row b{text-align:right}.warning{color:#b45309}.danger-text{color:#b91c1c}.success{color:#166534}.ftl-ok{background:#ecfdf5;border-radius:10px;padding:9px}.ftl-warn{background:#fff7ed;border-radius:10px;padding:9px}.ftl-bad{background:#fff1f2;border-radius:10px;padding:9px}.prefix-input{display:flex;align-items:stretch;width:100%;border:1px solid #d1d5db;border-radius:10px;background:#fff;overflow:hidden}.prefix-input span{display:flex;align-items:center;padding:0 10px;background:#f3f4f6;border-right:1px solid #d1d5db;font-weight:800;color:#374151;white-space:nowrap}.prefix-input input{border:0;border-radius:0;min-width:0}.payroll-action{display:flex;align-items:flex-end}.payroll-action button{width:100%;min-height:44px}.payroll-total-card{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.payroll-total,.payroll-eur{display:flex;flex-direction:column;gap:4px}.payroll-total b{font-size:28px}.payroll-eur b{font-size:22px}.money{font-variant-numeric:tabular-nums}.fx-lock{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:999px;background:#dcfce7;color:#166534;font-size:10px;font-weight:800}.fx-live{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:800}.sync-status{padding:12px 14px;border:1px solid #dbe1ea;border-radius:12px;margin-bottom:12px;font-weight:700}.sync-status[data-state="ok"]{background:#ecfdf5}.sync-status[data-state="busy"]{background:#eff6ff}.sync-status[data-state="error"]{background:#fff1f2}button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.62;cursor:not-allowed}#entryLockStatus.success{background:#ecfdf5;color:#166534;padding:9px;border-radius:10px;margin-top:10px;font-weight:700}.nav{position:fixed;top:0;bottom:0;left:0;width:84px;display:flex;flex-direction:column;overflow-y:auto;background:#fff;border-right:1px solid #e5e7eb;padding:calc(10px + env(safe-area-inset-top)) 6px 10px;z-index:30}.nav button{flex:0 0 auto;width:100%;min-height:48px;background:#fff;color:#6b7280;border-radius:10px;padding:9px 4px;font-size:10px;line-height:1.15;margin-bottom:3px}.nav button.active{color:#2563eb;background:#eff6ff}.nav button:first-child{margin-top:58px}
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#111827;background:#f3f4f6;--app-width:100vw;--app-height:100dvh}*{box-sizing:border-box}html,body{min-height:var(--app-height)}body{margin:0;padding-bottom:0;padding-left:84px}header{background:#0f172a;color:#fff;margin-left:-84px;padding:calc(18px + env(safe-area-inset-top)) 18px 18px calc(84px + 18px)}.header-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}h1{margin:0;font-size:26px}header p{margin:5px 0 0;color:#cbd5e1;font-size:13px}.version-badge{background:#2563eb;padding:6px 9px;border-radius:999px;font-weight:700;font-size:12px}main{max-width:1050px;margin:auto;padding:16px}.hidden{display:none!important}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 4px rgba(0,0,0,.07)}.metric{text-align:center}.metric b{font-size:24px;display:block}.metric span,.small,.hint,.airport-info{font-size:12px;color:#6b7280}.section-title{font-weight:800;margin:18px 2px 8px}.section-title.inner{font-size:13px;margin-top:14px}.form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.full{grid-column:1/-1}label{display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#374151}input,select,textarea{width:100%;border:1px solid #d1d5db;border-radius:10px;padding:11px;background:#fff;font-size:16px}input[readonly]{background:#f3f4f6;font-weight:700}textarea{min-height:72px;resize:vertical}[data-upper]{text-transform:uppercase}.airport-info{margin-top:4px;min-height:16px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions.top{margin-top:0}button,.filebtn{border:0;border-radius:10px;padding:10px 13px;font-weight:700;font-size:13px;cursor:pointer}.primary{background:#2563eb;color:#fff}.secondary{background:#e5e7eb;color:#111827}.danger{background:#fee2e2;color:#991b1b}.totals,.formula{margin-top:12px;background:#eff6ff;border-radius:10px;padding:10px;font-weight:700;font-size:13px}.flight,.rowitem{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 0;border-bottom:1px solid #e5e7eb}.flight:last-child,.rowitem:last-child{border-bottom:0}.route{font-weight:800}.meta{text-align:right;font-size:13px;min-width:110px}.pill{display:inline-block;padding:3px 6px;margin:3px 3px 0 0;background:#e5e7eb;border-radius:999px;font-size:10px}.pill.green{background:#dcfce7;color:#166534}.pill.red{background:#fee2e2;color:#991b1b}.pill.amber{background:#fef3c7;color:#92400e}.empty{text-align:center;color:#9ca3af;padding:16px}.spaced{margin-top:12px}.hint{line-height:1.45;margin-bottom:8px}.list-actions{display:flex;gap:5px;justify-content:flex-end;margin-top:5px}.list-actions button{padding:6px 8px;font-size:11px}.stat-row{display:grid;grid-template-columns:1fr auto;gap:12px;padding:9px 0;border-bottom:1px solid #eee}.stat-row:last-child{border-bottom:0}.stat-row b{text-align:right}.warning{color:#b45309}.danger-text{color:#b91c1c}.success{color:#166534}.ftl-ok{background:#ecfdf5;border-radius:10px;padding:9px}.ftl-warn{background:#fff7ed;border-radius:10px;padding:9px}.ftl-bad{background:#fff1f2;border-radius:10px;padding:9px}.prefix-input{display:flex;align-items:stretch;width:100%;border:1px solid #d1d5db;border-radius:10px;background:#fff;overflow:hidden}.prefix-input span{display:flex;align-items:center;padding:0 10px;background:#f3f4f6;border-right:1px solid #d1d5db;font-weight:800;color:#374151;white-space:nowrap}.prefix-input input{border:0;border-radius:0;min-width:0}.payroll-action{display:flex;align-items:flex-end}.payroll-action button{width:100%;min-height:44px}.payroll-total-card{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.payroll-total,.payroll-eur{display:flex;flex-direction:column;gap:4px}.payroll-total b{font-size:28px}.payroll-eur b{font-size:22px}.money{font-variant-numeric:tabular-nums}.fx-lock{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:999px;background:#dcfce7;color:#166534;font-size:10px;font-weight:800}.fx-live{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:800}.sync-status{padding:12px 14px;border:1px solid #dbe1ea;border-radius:12px;margin-bottom:12px;font-weight:700}.sync-status[data-state="ok"]{background:#ecfdf5}.sync-status[data-state="busy"]{background:#eff6ff}.sync-status[data-state="error"]{background:#fff1f2}button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.62;cursor:not-allowed}#entryLockStatus.success{background:#ecfdf5;color:#166534;padding:9px;border-radius:10px;margin-top:10px;font-weight:700}.nav{position:fixed;top:0;bottom:0;left:0;width:84px;display:flex;flex-direction:column;overflow-y:auto;background:#fff;border-right:1px solid #e5e7eb;padding:calc(10px + env(safe-area-inset-top)) 6px 10px;z-index:30}.nav button{flex:0 0 auto;width:100%;min-height:48px;background:#fff;color:#6b7280;border-radius:10px;padding:9px 4px;font-size:10px;line-height:1.15;margin-bottom:3px}.nav button.active{color:#2563eb;background:#eff6ff}.nav button:first-child{margin-top:58px}
 @media(min-width:720px){.grid{grid-template-columns:repeat(4,1fr)}.stats-grid{grid-template-columns:repeat(3,1fr)}.form-grid{grid-template-columns:repeat(4,1fr)}.breakdown-grid{grid-template-columns:repeat(4,1fr)}.full{grid-column:1/-1}}
 @media(max-width:520px){body{padding-left:74px}header{margin-left:-74px;padding-left:calc(74px + 14px)}.nav{width:74px;padding-left:4px;padding-right:4px}.nav button{font-size:9px;min-height:45px}main{padding:12px}.form-grid{grid-template-columns:1fr}.full{grid-column:1}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.payroll-total-card{grid-template-columns:1fr}.payroll-total b{font-size:25px}}
 
@@ -223,14 +223,33 @@ header{
 .header-row{align-items:center;max-width:1180px;margin:0 auto}
 .brand-shell{display:flex;align-items:center;gap:12px;min-width:0}
 .brand-mark{
-  width:44px;height:44px;flex:0 0 44px;
+  width:auto;height:44px;flex:0 0 auto;
   display:grid;place-items:center;
+  border:0;border-radius:0;background:none;box-shadow:none;
+}
+.brand-mark.has-photo{
+  width:44px;height:44px;flex:0 0 44px;
   border:1px solid #b9c9da;
   border-radius:50%;
   background:linear-gradient(180deg,#fff,#f6f9fc);
   box-shadow:0 2px 9px rgba(11,47,87,.08);
+  overflow:hidden;
 }
-.brand-mark svg{width:34px;height:34px;fill:none;stroke:var(--pl-navy);stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.nexa-wordmark{height:34px;width:auto;display:block}
+.brand-mark.has-photo .nexa-wordmark{display:none}
+#nexaBoot{
+  position:fixed;inset:0;z-index:40;display:grid;place-items:center;
+  background:radial-gradient(circle at 82% 108%,rgba(176,208,255,.5),transparent 46%),linear-gradient(180deg,#fff 0%,#f3f7ff 100%);
+}
+.nexa-boot-picture{display:block;width:100%;height:100%;overflow:hidden}
+.nexa-boot-mark{width:100%;height:100%;object-fit:cover;display:block}
+#accountPasswordDialog,#newPasswordDialog{width:min(92vw,440px);border:1px solid #d5deea;border-radius:16px;padding:22px;background:#fff;color:#122033}
+#accountPasswordDialog::backdrop,#newPasswordDialog::backdrop{background:rgba(15,23,42,.42)}
+#accountPasswordDialog h3,#newPasswordDialog h3{margin:0 0 8px;font-size:18px}
+#accountPasswordDialog p,#newPasswordDialog p{margin:0 0 12px;color:#5c6b80;font-size:13px;line-height:1.45}
+#accountPasswordError,#newPasswordError{min-height:1.2em;color:#aa2d27}
+#accountPasswordDialog label,#newPasswordDialog label{display:block;font-size:13px;font-weight:650;margin-bottom:6px}
+#accountPasswordDialog input,#newPasswordDialog input{width:100%;padding:10px 12px;border:1px solid #c5d0de;border-radius:10px;font-size:16px}
 .profile-header-photo{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
 .brand-copy{min-width:0}
 #appTitle{
@@ -473,6 +492,8 @@ button:active,.filebtn:active{transform:translateY(1px)}
   box-shadow:none;
 }
 .nav button:first-child{margin-top:63px}
+.nav [data-view="todayView"],
+.nav [data-phone-more]{display:none}
 
 /* App-like bottom tab bar on phones and iPads in portrait/smaller widths */
 @media(max-width:900px), (max-width:1000px) and (max-height:520px) and (pointer:coarse){
@@ -529,9 +550,47 @@ button:active,.filebtn:active{transform:translateY(1px)}
   .entries-next-duty-anchor,.roster-today-anchor{scroll-margin-top:12px}
 }
 @media(max-width:520px){
+  .nav{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px minmax(0,1fr) minmax(0,1fr);
+    align-items:end;
+    padding-top:10px;
+    height:calc(74px + env(safe-area-inset-bottom));
+  }
+  .nav [data-view="expiryView"],
+  .nav [data-view="tripsView"],
+  .nav [data-view="dashboardView"],
+  .nav [data-view="settingsView"]{display:none}
+  .nav [data-view="todayView"],
+  .nav [data-phone-more]{display:flex}
+  .nav [data-view="rosterView"]{order:1}
+  .nav [data-view="flightsView"]{order:2}
+  .nav [data-view="todayView"]{order:3}
+  .nav [data-view="payrollView"]{order:4}
+  .nav [data-phone-more]{order:5}
+  .nav [data-view="todayView"]{
+    width:64px;
+    min-height:64px;
+    margin:0 auto 8px;
+    padding:8px 4px 6px;
+    border-radius:22px;
+    background:#0e4f88;
+    color:#fff;
+    border-color:transparent;
+    box-shadow:0 8px 18px rgba(14,79,136,.28);
+    transform:translateY(-10px);
+    font-size:9px;
+    font-weight:800;
+  }
+  .nav [data-view="todayView"] svg{width:22px;height:22px;stroke-width:1.9}
+  .nav [data-view="todayView"].active{
+    background:#0a3b66;
+    color:#fff;
+  }
+  body{padding-bottom:calc(86px + env(safe-area-inset-bottom))}
   #appTitle{font-size:21px}
-  .brand-mark{width:38px;height:38px;flex-basis:38px}
-  .brand-mark svg{width:29px;height:29px}
+  .brand-mark{height:36px}
+  .brand-mark.has-photo{width:38px;height:38px;flex-basis:38px}
+  .nexa-wordmark{height:28px}
   #appTagline{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .version-badge{font-size:9px;padding:4px 6px}
   .payroll-total-card{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
@@ -549,6 +608,7 @@ button:active,.filebtn:active{transform:translateY(1px)}
   .duty-week-time{grid-column:2;text-align:left;margin-top:-4px}
   .nav{padding-left:2px;padding-right:2px}
   .nav button{font-size:8px}
+  .nav [data-view="todayView"]{font-size:9px}
 }
 
 
@@ -556,8 +616,9 @@ button:active,.filebtn:active{transform:translateY(1px)}
    v5.10.0 — Expiry workflow + Payroll cleanup
    ===================================================================== */
 
-/* PAYROLL */
-.payroll-month-field input[type="month"]{
+/* PAYROLL + Roster month selectors (shared chrome) */
+.payroll-month-field input[type="month"],
+.roster-month-row input[type="month"]{
   -webkit-appearance:auto;
   appearance:auto;
   border:0;
@@ -571,8 +632,10 @@ button:active,.filebtn:active{transform:translateY(1px)}
   color:var(--pl-navy);
   padding:16px 8px;
 }
-.payroll-month-field input[type="month"]::-webkit-calendar-picker-indicator{opacity:1;cursor:pointer}
-.payroll-month-field input[type="month"]:focus{
+.payroll-month-field input[type="month"]::-webkit-calendar-picker-indicator,
+.roster-month-row input[type="month"]::-webkit-calendar-picker-indicator{opacity:1;cursor:pointer}
+.payroll-month-field input[type="month"]:focus,
+.roster-month-row input[type="month"]:focus{
   border-color:#8aa9c6;
   box-shadow:none;
   background:rgba(234,242,251,.28);
@@ -713,6 +776,19 @@ button:active,.filebtn:active{transform:translateY(1px)}
   gap:12px;
   margin-bottom:10px;
   color:var(--pl-navy);
+  flex-wrap:wrap;
+}
+.expiry-photo-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.expiry-photo-toolbar .secondary{min-height:40px;padding:0 12px}
+.expiry-pdf-nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.expiry-photo-stage{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:180px;
+  overflow:auto;
+  background:#f4f7fb;
+  border-radius:10px;
 }
 .expiry-photo-dialog img{
   width:100%;
@@ -721,7 +797,16 @@ button:active,.filebtn:active{transform:translateY(1px)}
   display:block;
   background:#f4f7fb;
   border-radius:10px;
+  transform-origin:center center;
+  transition:transform .15s ease;
 }
+.expiry-photo-dialog img.rotated-side{
+  width:auto;
+  max-width:74vh;
+  max-height:min(74vh,100%);
+}
+#expiryPdfCanvas{display:flex;justify-content:center;overflow:auto}
+#expiryPdfCanvas canvas{max-width:100%;height:auto;background:#f4f7fb;border-radius:10px}
 .expiry-photo-field .small{margin-top:7px}
 
 @media(max-width:520px){
@@ -795,8 +880,11 @@ button:active,.filebtn:active{transform:translateY(1px)}
   overflow:hidden;
 }
 .roster-calendar-day.outside{background:#f8fafc;color:#a4afbb}
+.roster-calendar-day.layover{background:#e8eef5}
+.roster-calendar-day.outside.layover{background:#e2e8f0}
 .roster-calendar-day.today{box-shadow:inset 0 0 0 2px #3b82f6}
 .roster-calendar-day.selected{background:var(--pl-navy);color:#fff;box-shadow:inset 0 0 0 2px var(--pl-navy)}
+.roster-calendar-day.selected.layover{background:var(--pl-navy)}
 .roster-day-number{display:block;margin-bottom:5px;font-size:11px;font-weight:850}
 .roster-day-events{display:flex;flex-direction:column;gap:3px;min-width:0}
 .roster-event,.roster-event-more{display:block;overflow:hidden;padding:2px 3px;border-radius:4px;font-size:8px;font-weight:800;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}
@@ -856,36 +944,32 @@ button:active,.filebtn:active{transform:translateY(1px)}
    v11.9 — Roster calendar positioning, month selector, block summaries,
            and Payroll result alignment
    ===================================================================== */
-.roster-month-row input[type="month"]{
-  -webkit-appearance:auto;
-  appearance:auto;
-  border:0;
-  border-top:1px solid var(--pl-line-strong);
-  border-bottom:1px solid var(--pl-line-strong);
-  border-radius:0;
-  background:transparent;
-  box-shadow:none;
-  text-align:center;
-  font-weight:760;
-  color:var(--pl-navy);
-  padding:16px 8px;
-}
-.roster-month-row input[type="month"]::-webkit-calendar-picker-indicator{opacity:1;cursor:pointer}
-.roster-month-row input[type="month"]:focus{
-  border-color:#8aa9c6;
-  box-shadow:none;
-  background:rgba(234,242,251,.28);
-}
 .roster-calendar-day{position:relative;padding-top:23px}
 .roster-day-number{position:absolute;top:6px;left:5px;margin:0;line-height:1}
 .roster-day-events{min-height:0}
 .roster-month-totals{grid-template-columns:repeat(4,minmax(0,1fr))}
+.roster-month-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.roster-month-actions>button{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  min-height:0;padding:10px 6px;border:1px solid var(--line,#dbe3ec);border-radius:12px;
+  background:var(--card,#fff);text-align:center;color:inherit;cursor:pointer;width:100%
+}
+.roster-month-actions>button span{font-size:.72rem;font-weight:800;letter-spacing:.04em;color:var(--muted,#607080)}
+.roster-month-actions>button b{font-size:1rem;font-weight:700;line-height:1}
+.roster-month-actions .roster-alarm-btn{color:inherit;background:var(--card,#fff);border-color:var(--line,#dbe3ec)}
+.roster-month-actions .roster-alarm-btn b{color:#64748b}
+.roster-month-actions .roster-alarm-btn.is-open b{color:#2563eb}
+.roster-month-actions .roster-alarm-btn.has-alarms b{color:#d97706}
+.roster-month-actions .roster-portal-btn b{color:var(--text,#111827)}
 .payroll-source-total>span,.payroll-converted-total>span{min-height:32px;display:flex;align-items:flex-end}
 .payroll-source-total>b,.payroll-converted-total>b{line-height:1.15}
 @media(max-width:520px){
   .roster-calendar-day{padding-top:20px}
   .roster-day-number{top:5px;left:3px}
   .roster-month-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .roster-month-actions{gap:5px}
+  .roster-month-actions>button{padding:9px 3px}
+  .roster-month-actions>button span{font-size:.64rem}
   .payroll-source-total>span,.payroll-converted-total>span{min-height:30px}
 }
 
@@ -953,9 +1037,10 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
 #flightForm #breakdownTitle,#flightForm #checkboxTitle {display:none}
 #flightForm .entry-time-rows {display:flex;flex-direction:column;gap:0;padding-top:8px;border-top:1px solid var(--entry-line);margin-top:8px}
 #flightForm .entry-time-rows>div,#flightForm .entry-crew-rows>div,#flightForm .entry-fuel-rows>div,#flightForm #remarksWrap {display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);align-items:center;column-gap:10px;min-height:32px;border-bottom:1px solid var(--entry-line);position:relative;padding-right:14px}
-#flightForm .entry-time-rows>div::after,#flightForm .entry-crew-rows>div::after,#flightForm .entry-fuel-rows>div::after {content:'›';color:var(--entry-muted);position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:23px;pointer-events:none}
 #flightForm .entry-time-rows input {max-width:125px}
 #flightForm [data-time-group] {order:4}
+#flightForm [data-time-group="schedBlock"] {order:-2}
+#flightForm [data-time-group="block"] {order:-1}
 #flightForm [data-time-group="totalFlightTime"] {order:0}
 #flightForm [data-time-group="dualGiven"] {order:1}
 #flightForm [data-time-group="credit"] {order:2}
@@ -976,12 +1061,41 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
 #flightForm .entry-crew-rows input::placeholder {font-size:12px}
 #flightForm .entry-fuel-rows {margin-top:14px;border-top:1px solid var(--entry-line)}
 #flightForm .entry-fuel-rows>div,#flightForm #remarksWrap {grid-template-columns:minmax(0,29%) minmax(0,1fr)}
-#flightForm .entry-additional {margin-top:14px;color:var(--entry-muted);font-size:13px}
+#flightForm .entry-additional {display:none;margin-top:14px;color:var(--entry-muted);font-size:13px}
 #flightForm .entry-additional summary {padding:8px 0;cursor:pointer}
+#flightForm #coreIdDisplay,#flightForm #entryLockStatus {display:none}
+#flightForm .entry-field-tool {position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:1;width:18px;height:18px;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--entry-muted);min-height:0;line-height:0;cursor:pointer}
+#flightForm .entry-field-tool[hidden] {display:none}
+#flightForm .entry-field-tool svg {display:block;width:16px;height:16px}
+#flightForm [data-photo-cell="schedOut"] input,#flightForm [data-photo-cell="schedIn"] input,#flightForm [data-photo-cell="out"] input,#flightForm [data-photo-cell="off"] input,#flightForm [data-photo-cell="on"] input,#flightForm [data-photo-cell="in"] input {padding-right:20px}
 #flightForm .entry-extra-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 #flightForm .entry-extra-grid>div {border-bottom:1px solid var(--entry-line)}
 #flightForm #calcPreview,#flightForm #nightStatus {display:none}
 #flightForm .actions {border-top:1px solid var(--entry-line);padding-top:10px;gap:7px}
+.entry-capture-row{display:flex;justify-content:center;align-items:center;gap:8px;margin:4px 0 12px}
+.entry-capture-row:not(:has(button:not(.hidden))){display:none}
+.roster-alarm-grid{display:grid;gap:8px}
+#rosterView{position:relative}
+.roster-alarm-popover{
+  position:absolute;z-index:40;right:8px;top:58px;width:min(22rem,calc(100% - 16px));margin:0;
+  background:#ffffff;color:#111827;border:1px solid #d1d5db;border-radius:14px;padding:14px;
+  box-shadow:0 14px 36px rgba(15,23,42,.22);opacity:1;
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+.roster-alarm-popover .section-title,.roster-alarm-popover label{color:#111827}
+.roster-alarm-popover .hint{color:#4b5563;background:transparent}
+.roster-alarm-popover input,.roster-alarm-popover select{background:#ffffff;color:#111827;border:1px solid #d1d5db}
+.roster-alarm-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;color:#64748b}
+.roster-alarm-btn [data-alarm-next]{font-size:12px;font-weight:700}
+.roster-alarm-btn[data-alarm-set="0"]{color:inherit}
+.roster-alarm-btn.is-open{color:#2563eb}
+.roster-alarm-btn.has-alarms,.roster-alarm-btn[data-alarm-set="1"]{opacity:1;color:#d97706}
+.roster-alarm-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.duty-timing-grid{display:grid;grid-template-columns:minmax(7rem,1.2fr) repeat(2,minmax(4.5rem,1fr));gap:6px 8px;align-items:center;margin-top:8px}
+.duty-timing-grid span{font-size:12px;color:#475569}
+.duty-timing-grid input{min-width:0;width:100%}
+#acarsPreviewDialog{max-width:28rem;border:0;border-radius:16px;padding:18px}
+#acarsPreviewText{white-space:pre-wrap}
 #flightForm .actions button {font-size:12px;min-height:34px;padding:7px 9px}
 #flightForm #coreIdDisplay {flex-basis:100%;font-size:11px;color:var(--entry-muted)}
 #flightForm #entryLockStatus {font-size:12px;margin-top:9px}
@@ -1060,29 +1174,48 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
 #flightForm.activity-layout [data-photo-cell="onDuty"]{grid-column:1;grid-row:5}
 #flightForm.activity-layout [data-photo-cell="offDuty"]{grid-column:2;grid-row:5}
 #flightForm.activity-layout [data-photo-cell="onDuty"] input,#flightForm.activity-layout [data-photo-cell="offDuty"] input{width:100%;min-height:30px;font-size:16px}
-#flightForm.activity-layout:is([data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="date"]{grid-column:1/-1;background:#fff;z-index:1}
-#flightForm.activity-layout:is([data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="dep"]{grid-column:1;grid-row:3}
-#flightForm.activity-layout:is([data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="arr"]{grid-column:2;grid-row:3}
-#flightForm.activity-layout[data-activity-type="Ground Course"] [data-photo-cell="onDuty"]{grid-row:3}
-#flightForm.activity-layout[data-activity-type="Ground Course"] [data-photo-cell="offDuty"]{grid-row:3}
+/* dataset.activityType is canonical ("Positioning"); legacy DHD/DHP aliases kept for old HTML caches */
+#flightForm.activity-layout:is([data-activity-type="Positioning"],[data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="date"]{grid-column:1/-1;background:#fff;z-index:1}
+#flightForm.activity-layout:is([data-activity-type="Positioning"],[data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="dep"]{grid-column:1;grid-row:3}
+#flightForm.activity-layout:is([data-activity-type="Positioning"],[data-activity-type="DHD"],[data-activity-type="DHP"]) [data-photo-cell="arr"]{grid-column:2;grid-row:3}
+/* Standby (duty-layout): Date full row alone, then Location, then Duty On|Off (same rule as Positioning) */
+#flightForm.duty-layout:is([data-activity-type="Standby"],[data-activity-type="STBY"]) [data-photo-cell="date"]{grid-column:1/-1;grid-row:2;z-index:1;background:#fff}
+#flightForm.duty-layout:is([data-activity-type="Standby"],[data-activity-type="STBY"]) [data-photo-cell="dep"]{grid-column:1;grid-row:3}
+#flightForm.duty-layout:is([data-activity-type="Standby"],[data-activity-type="STBY"]) [data-photo-cell="onDuty"]{grid-column:1;grid-row:4}
+#flightForm.duty-layout:is([data-activity-type="Standby"],[data-activity-type="STBY"]) [data-photo-cell="offDuty"]{grid-column:2;grid-row:4}
+/* Simulator: Date full row alone, then SIM Type|Reg, Location, Sched, Duty On|Off (rest +1) */
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="date"]{grid-column:1/-1;background:#fff;z-index:1}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="type"]{grid-column:1;grid-row:3}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="reg"]{grid-column:2;grid-row:3}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="dep"]{grid-column:1;grid-row:4}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="schedOut"]{grid-column:1;grid-row:5}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="schedIn"]{grid-column:2;grid-row:5}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="onDuty"]{grid-column:1;grid-row:6}
+#flightForm.activity-layout:is([data-activity-type="Simulator"],[data-activity-type="SIM"],[data-activity-type="RT"]) [data-photo-cell="offDuty"]{grid-column:2;grid-row:6}
+/* Ground Duty: Date full row alone, then Ground type|Location, then Duty On|Off */
+#flightForm.activity-layout:is([data-activity-type="Ground Duty"],[data-activity-type="Ground Course"],[data-activity-type="Office Duty"],[data-activity-type="Other Duty"],[data-activity-type="Management"],[data-activity-type="GRT"]) [data-photo-cell="date"]{grid-column:1/-1;background:#fff;z-index:1}
+#flightForm.activity-layout:is([data-activity-type="Ground Duty"],[data-activity-type="Ground Course"],[data-activity-type="Office Duty"],[data-activity-type="Other Duty"],[data-activity-type="Management"],[data-activity-type="GRT"]) [data-entry-field="groundDutyType"]{grid-column:1;grid-row:3}
+#flightForm.activity-layout:is([data-activity-type="Ground Duty"],[data-activity-type="Ground Course"],[data-activity-type="Office Duty"],[data-activity-type="Other Duty"],[data-activity-type="Management"],[data-activity-type="GRT"]) [data-photo-cell="dep"]{grid-column:2;grid-row:3}
+#flightForm.activity-layout:is([data-activity-type="Ground Duty"],[data-activity-type="Ground Course"],[data-activity-type="Office Duty"],[data-activity-type="Other Duty"],[data-activity-type="Management"],[data-activity-type="GRT"]) [data-photo-cell="onDuty"]{grid-column:1;grid-row:4}
+#flightForm.activity-layout:is([data-activity-type="Ground Duty"],[data-activity-type="Ground Course"],[data-activity-type="Office Duty"],[data-activity-type="Other Duty"],[data-activity-type="Management"],[data-activity-type="GRT"]) [data-photo-cell="offDuty"]{grid-column:2;grid-row:4}
 #flightForm.activity-layout [data-time-group="simulatorTime"],#flightForm.activity-layout [data-time-group="groundInstruction"]{order:1}
 #flightForm.activity-layout [data-time-group="sfiSfe"]{order:2}
 #flightForm.activity-layout [data-time-group="credit"]{order:3}
 #flightForm.activity-layout [data-time-group="totalDuty"]{order:4}
-#flightForm.activity-layout .entry-approach-row:has([data-entry-field="approachType"].hidden),#flightForm.activity-layout .entry-fuel-rows:not(:has(>div:not(.hidden))){display:none}
+#flightForm.activity-layout .entry-approach-row:has([data-entry-field="approachType"].hidden),#flightForm .entry-fuel-rows:not(:has(>div:not(.hidden))){display:none}
 @media(max-width:370px){#flightForm.activity-layout .entry-primary-grid{column-gap:16px}}
 
 /* Keep Type of Duty on the first full row in every non-Flight editor. */
 #flightForm.duty-layout .entry-primary-grid>[data-photo-cell="dutyTypeFlight"]{grid-column:1/-1;grid-row:1}
 
-#flightForm .duty-control{color:var(--muted,#64748b)}
-#flightForm .duty-control.duty-confirmed{background:#15803d;color:#fff;border-radius:5px;padding:4px 8px}
+#flightForm .duty-control{color:var(--muted,#64748b);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;cursor:pointer}
+#flightForm .duty-control.duty-confirmed{background:#15803d;color:#fff;border-radius:5px;padding:0 0 0 7px;text-decoration:none}
 #dutyState{display:block;font-size:11px}#dutyLinkBtn[hidden]{display:none}
 
 #flightForm .duty-management{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px;font-size:12px}
 #flightForm .duty-management select{flex:1;min-width:180px;max-width:100%}
 #flightForm [data-photo-cell="onDuty"],#flightForm [data-photo-cell="offDuty"]{flex-wrap:wrap;align-items:center}
-#flightForm #dutyStartDate,#flightForm #dutyEndDate{flex-basis:100%;width:100%;font-size:12px}
+#flightForm #dutyStartDate,#flightForm #dutyEndDate{display:none;flex-basis:100%;width:100%;font-size:12px}
 #flightForm #dutyStartDate[hidden],#flightForm #dutyEndDate[hidden]{display:none}
 #flightForm #dutyOnBtn,#flightForm #dutyOffBtn{color:#64748b}
 #flightForm #dutyOnBtn.duty-confirmed,#flightForm #dutyOffBtn.duty-confirmed{background:#15803d;color:#fff}
@@ -1115,7 +1248,7 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
 .payslip-comparison-row b{font-size:12px;border-radius:8px;padding:6px 8px}
 .payslip-due{background:#ffe5e5;color:#ad1616}.payslip-ok{background:#dcf8e6;color:#17693d}.payslip-unknown{background:#f0f3f7;color:#46576d}
 
-.pay-inline{display:flex;gap:.45rem}.pay-inline>div{flex:1;min-width:0}.pay-inline input{min-width:0;width:100%;box-sizing:border-box}#cloudSignInBtn.signed-in{background:#e4eee8;color:#305841}
+.pay-inline{display:flex;gap:.45rem}.pay-inline>div{flex:1;min-width:0}.pay-inline input{min-width:0;width:100%;box-sizing:border-box}.payroll-step{display:flex;flex-direction:column;gap:10px}.payroll-checks,.payroll-months{display:flex;flex-wrap:wrap;gap:8px}.pay-line-card{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:8px;padding:10px;border:1px solid var(--line,#dbe3ec);border-radius:12px;background:#fff}.pay-line-card label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4b5563}.pay-line-card input,.pay-line-card select{width:100%;min-width:0}.pay-line-remove{align-self:end}.pay-fixed-row{display:grid;grid-template-columns:minmax(10rem,1.4fr) minmax(6rem,.8fr) minmax(5rem,.6fr);gap:8px;align-items:end}.pay-fixed-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#4b5563}.pay-fixed-row input,.pay-fixed-row select{width:100%;min-width:0}#payFixedTotal{margin:8px 0 0}#cloudSignInBtn.signed-in{background:#e4eee8;color:#305841}
 #integrityDialog{max-width:min(32rem,90vw);max-height:80vh;overflow:auto;border:1px solid #ccd8df;border-radius:.8rem;padding:1rem}#integrityIssueList button{display:block;margin:.4rem 0}#integrityClose{margin-top:.8rem}
 #syncState[data-state="ok"],#cloudStatus[data-state="ok"]{color:#306545}#syncState[data-state="pending"],#cloudStatus[data-state="pending"]{color:#965409}#syncState[data-state="error"],#cloudStatus[data-state="error"]{color:#aa3333}#syncLog,#integrityIssueList pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto}
 
@@ -1154,9 +1287,14 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
   width: 100%;
 }
 .roster-month-row input[type="month"]::-webkit-date-and-time-value { text-align: center; }
-.roster-month-row [data-roster-today] {
+.roster-month-row .roster-month-tools {
   grid-column: 3;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.roster-month-row [data-roster-today] {
   padding-inline: 5px;
 }
 
@@ -1176,13 +1314,25 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
   outline-offset: 1px;
 }
 :is(#paySettingsForm, #tripForm, #appSettingsForm) .form-grid > div { min-width: 0; }
+#paySettingsForm .pay-profile-basics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+#paySettingsForm .pay-profile-basics > div { min-width: 0; }
 #paySettingsForm .pay-currencies {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  column-gap: 6px;
+  grid-column: 1 / -1;
+  gap: 8px;
 }
-#paySettingsForm .pay-currencies label { grid-column: 1 / -1; }
+#paySettingsForm .pay-currencies label { display:flex;flex-direction:column;gap:5px;min-width:0 }
+#paySettingsForm .pay-currencies select { width:100%;min-width:0 }
+#paySettingsForm .pay-step1-tier{padding:12px;border:1px solid var(--line,#dbe3ec);border-radius:12px;background:#f7faff}
+#paySettingsForm .pay-step1-tier>b{display:block;margin-bottom:8px;color:#45627e;font-size:13px}
+@media(max-width:640px){#paySettingsForm .pay-step1-tier .pay-fixed-row,#paySettingsForm .payroll-step>.pay-fixed-row{grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.6fr)}}
+#paySettingsForm .pay-night-fields { margin-bottom: 4px; }
 #appSettingsForm .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #appSettingsForm .form-grid > :is(.full, .actions, .sync-status) { grid-column: 1 / -1; }
 
@@ -1191,12 +1341,14 @@ body:has(#addView:not(.hidden)) main {max-width:760px;padding-top:12px}
 .month-picker{position:relative;grid-column:2;margin:auto;text-align:center;color:var(--pl-navy,#14304a)}
 .month-picker summary{display:block;cursor:pointer;font-weight:750;padding:8px 2px;white-space:nowrap}
 .month-picker summary::-webkit-details-marker{display:none}
-.month-options{position:absolute;top:100%;left:50%;transform:translateX(-50%);z-index:8;background:#fff;padding:12px;border:1px solid #d8e1eb;border-radius:10px;width:min(260px,75vw);box-shadow:0 5px 18px #19304b18}
-.month-options label{display:flex;align-items:center;justify-content:center;gap:8px}
-.month-options input{max-width:90px}
-.month-grid{display:grid;grid-template-columns:repeat(3,1fr);margin-top:8px}
-.month-grid button{color:inherit;background:transparent;border:0;font:inherit}
-.month-grid button{padding:9px 2px;font-size:13px}
+.month-options{position:absolute;top:100%;left:50%;transform:translateX(-50%);z-index:8;background:#fff;padding:10px 12px 12px;border:1px solid #d8e1eb;border-radius:14px;width:min(280px,82vw);box-shadow:0 5px 18px #19304b18}
+.month-wheel{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:4px;height:168px;margin:4px 0 10px;mask-image:linear-gradient(to bottom,transparent,#000 18%,#000 82%,transparent);-webkit-mask-image:linear-gradient(to bottom,transparent,#000 18%,#000 82%,transparent)}
+.month-wheel:before{content:"";position:absolute;left:0;right:0;top:50%;height:36px;margin-top:-18px;border-radius:8px;background:#eef3f8;pointer-events:none}
+.month-wheel-column{position:relative;z-index:1;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:66px 0;scrollbar-width:none}
+.month-wheel-column::-webkit-scrollbar{display:none}
+.month-wheel-column button{display:block;width:100%;border:0;background:transparent;color:#94a3b8;font:inherit;font-size:17px;line-height:36px;height:36px;padding:0;scroll-snap-align:center;cursor:pointer}
+.month-wheel-column button.is-selected{color:var(--pl-navy,#14304a);font-weight:750}
+.month-wheel-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 input[type=month][hidden]{display:none!important}
 [data-detail-kind]{cursor:pointer}
 [data-detail-kind][aria-expanded=true]{outline:2px solid #5487aa;outline-offset:-2px}
@@ -1209,17 +1361,30 @@ input[type=month][hidden]{display:none!important}
 #addTripButton{margin:8px 0}
 #tripFormWrap,#addView:not(.hidden),#expiryEditorWrap:not(.hidden){background:#fff}
 @media(min-width:744px) and (min-height:521px), (min-width:744px) and (pointer:fine), (min-width:1001px){
-  body{--rail:76px;--pane:clamp(298px,39vw,610px);padding:0 0 0 var(--rail)}
+  /* Prefer JS-synced --app-width/--app-height: iPad WKWebView 100vw/100dvh can stay stale after rotate/resume. */
+  body{--rail:76px;--board:min(1600px,calc(var(--app-width) - var(--rail)));--pad:16px;--pane:calc((var(--board) - (var(--pad) * 2)) * .4);padding:0 0 0 var(--rail)}
   header{margin-left:0;padding-left:18px}
-  .nav{position:fixed;inset:0 auto 0 0;width:var(--rail);height:100dvh;display:flex;flex-direction:column;justify-content:flex-start;overflow-y:auto;border:0;border-right:1px solid #d9e2ec;padding:6px}
+  .nav{position:fixed;inset:0 auto 0 0;width:var(--rail);height:var(--app-height);display:flex;flex-direction:column;justify-content:center;overflow-y:auto;border:0;border-right:1px solid #d9e2ec;padding:max(12px,env(safe-area-inset-top)) 6px max(12px,env(safe-area-inset-bottom))}
   .nav button,.nav button:first-child{flex:none;margin:0;width:100%;min-height:56px}
-  body main,body:has(#addView:not(.hidden)) main{max-width:1600px;margin:0 auto;padding:14px 16px}
+  body main,body:has(#addView:not(.hidden)) main{width:var(--board);max-width:var(--board);margin:0;padding:14px var(--pad)}
   body:has(#addView:not(.hidden)) header{display:block}
-  main>:is(#rosterView,#flightsView,#tripsView,#expiryView):not(.hidden){margin-right:calc(var(--pane) + 14px);min-width:0;animation:none;transform:none}
+  main>:is(#flightsView,#tripsView,#expiryView):not(.hidden){margin-right:var(--pane);min-width:0;animation:none;transform:none}
+  #rosterView:not(.hidden){margin-right:0}
+  #rosterView .roster-calendar-card{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);column-gap:14px;align-items:start;background:transparent}
+  #rosterView .roster-calendar-shell,#rosterView #rosterRestDetails{grid-column:1;min-width:0}
+  #rosterView .roster-agenda{grid-column:2;grid-row:1 / span 2;border-top:0;min-width:0}
+  .roster-weekdays span{font-size:12px}
+  .roster-calendar-day{min-height:74px}
+  .roster-day-number{font-size:13px}
+  .roster-event,.roster-event-more{font-size:11px;line-height:1.25}
+  .logbook-entry-clickable .route{font-size:16px}
+  .logbook-entry-clickable .small,.trip-summary .small,.record-detail .small{font-size:13px;line-height:1.35}
+  .record-detail .stat-row,.record-detail .rowitem{font-size:15px}
   .record-detail,#tripFormWrap:not(.hidden),#expiryEditorWrap:not(.hidden),:is(#flightsView,#rosterView)>#addView:not(.hidden){
-    position:fixed;inset:0 max(0px,calc((100vw - var(--rail) - 1600px)/2)) 0 auto;width:var(--pane);max-width:none;overflow:auto;overscroll-behavior:contain;background:white;padding:18px 14px;border:0;border-left:1px solid #d9e2ec;border-radius:0;box-shadow:none;z-index:8
+    position:fixed;top:env(safe-area-inset-top);right:calc(max(0px,(var(--app-width) - var(--rail) - var(--board)) / 2) + var(--pad));bottom:env(safe-area-inset-bottom);left:auto;width:var(--pane);max-width:none;overflow:auto;overscroll-behavior:contain;background:white;padding:18px 16px;border:0;border-left:1px solid #d9e2ec;border-radius:0;box-shadow:none;z-index:8
   }
-  #addView .form-grid,#tripForm .form-grid,#expiryForm .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #addView .form-grid,#tripForm .form-grid,#expiryForm .form-grid{grid-template-columns:minmax(0,1fr)}
+  #expiryForm input,#expiryForm select,#tripForm input,#tripForm select,#tripForm textarea,#addView input,#addView select,#addView textarea{width:100%}
 }
 
 .expiry-summary{border-top:0;border-right:0;border-bottom:0;border-radius:0;color:inherit;font-family:inherit}
@@ -1271,11 +1436,138 @@ input[type=month][hidden]{display:none!important}
   .logbook-entry-clickable>div:first-child,.trip-summary>div:first-child{flex:1 1 13rem;min-width:0}
   .trip-summary>.meta{margin-left:auto}
   .logbook-entry-clickable .small,.trip-summary .small,.expiry-row .small,#settingsView .hint{font-size:12px;line-height:1.35}
+  .logbook-entry-clickable .logbook-entry-details{font-size:clamp(9px,2.7vw,12px);white-space:nowrap;letter-spacing:-.15px}
   #settingsView .settings-group>summary,.settings-submenu>summary,.settings-submenu>button,.settings-submenu>.filebtn{font-size:16px;line-height:1.35;min-height:44px}
   .settings-submenu{margin-inline:.35rem;padding-inline:.25rem}
   .settings-submenu .form-grid,.logbook-export-grid{grid-template-columns:minmax(0,1fr)}
+  #paySettingsForm .pay-profile-basics{grid-template-columns:repeat(2,minmax(0,1fr))}
   #paySettingsForm .pay-inline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   #paySettingsForm .night-window{display:flex;flex-wrap:wrap}
   #paySettingsForm label,#appSettingsForm label{font-size:14px}
   #settingsView input,#settingsView select,#settingsView textarea{font-size:16px}
+}
+.today-pager{
+  display:flex;
+  overflow-x:auto;
+  scroll-snap-type:x mandatory;
+  scroll-behavior:smooth;
+  -webkit-overflow-scrolling:touch;
+  margin:0 -14px;
+  padding:0 14px;
+  gap:12px;
+}
+.today-page{
+  flex:0 0 100%;
+  scroll-snap-align:start;
+  min-width:100%;
+}
+.today-dots{display:flex;justify-content:center;gap:7px;margin:12px 0 4px}
+.today-dots i{width:7px;height:7px;border-radius:50%;background:#cbd5e1;display:block}
+.today-dots i.is-on{background:#0e4f88}
+.today-clocks{display:grid;gap:10px;margin-bottom:14px}
+.today-clock-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  padding:12px 4px;
+  border-bottom:1px solid #e5edf5;
+}
+.today-clock-row b{font-size:28px;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.today-clock-row span{color:#64748b;font-size:13px;font-weight:650}
+.today-clock-row[data-today-alarm]{
+  width:100%;
+  border:0;
+  background:transparent;
+  text-align:left;
+  font:inherit;
+  color:inherit;
+  padding:12px 4px;
+  cursor:pointer;
+}
+.today-sector{
+  display:grid;
+  gap:4px;
+  padding:12px 2px;
+  border-bottom:1px solid #eef2f6;
+}
+.today-sector .route{font-weight:800;font-size:16px}
+.today-empty{color:#64748b;padding:18px 4px}
+.phone-more-sheet{
+  position:fixed;
+  left:10px;right:10px;
+  bottom:calc(78px + env(safe-area-inset-bottom));
+  z-index:40;
+  background:#fff;
+  border-radius:16px;
+  box-shadow:0 12px 40px rgba(15,23,42,.16);
+  padding:8px;
+  display:grid;
+  gap:4px;
+}
+.phone-more-sheet.hidden{display:none!important}
+.phone-more-sheet button{
+  min-height:48px;
+  border:0;
+  background:transparent;
+  text-align:left;
+  padding:0 14px;
+  font:inherit;
+  font-weight:700;
+  border-radius:12px;
+}
+.phone-more-sheet button:active{background:#eaf2fb}
+@media(min-width:521px){
+  #todayView{display:none!important}
+  #phoneMoreSheet{display:none!important}
+}
+.trip-result-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:start}
+.trip-result-row>span:first-child{grid-column:1;grid-row:1 / span 2}
+.trip-result-row>b{grid-column:2;grid-row:1;text-align:right}
+.trip-result-row>span:last-child{grid-column:2;grid-row:2;text-align:right}
+#tripList .trip-summary .meta{display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:2px}
+
+/* Today/Tomorrow sheet: native phones/tablets and Web; Electron keeps the previous layout. */
+.mobile-briefing-enabled .nav [data-mobile-day]{display:flex;order:3}
+.mobile-briefing-enabled .nav [data-mobile-day="0"]{width:64px;min-height:64px;margin:0 auto 5px;padding:8px 4px 6px;border-radius:0;background:transparent;color:#0e4f88;border:0;box-shadow:none;transform:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.mobile-briefing-enabled .nav [data-mobile-day="0"] svg{width:24px;height:24px;stroke-width:1.9}
+.mobile-briefing-enabled .nav [data-view="payrollView"]{order:4}
+.mobile-briefing-enabled .nav [data-phone-more]{order:5}
+.mobile-briefing-enabled #dashboardTodayDuty,
+.mobile-briefing-enabled #dashboardNextDuties,
+.mobile-briefing-enabled #dashboardView>.section-title:has(+ #dashboardTodayDuty),
+.mobile-briefing-enabled #dashboardView>.section-title:has(+ #dashboardNextDuties),
+.mobile-briefing-enabled [data-roster-alarm],
+.mobile-briefing-enabled #rosterAlarmCard{display:none!important}
+#mobileBriefingSheet{position:fixed;left:2mm;right:2mm;z-index:80;background:rgba(255,255,255,.9);color:var(--text,#172338);border:1px solid rgba(255,255,255,.8);border-radius:26px 26px 14px 14px;box-shadow:0 -8px 32px #10253b25,inset 0 1px 0 #fff;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);overflow:hidden;padding:8px;animation:mobile-briefing-rise .2s ease-out}
+#mobileBriefingSheet[hidden]{display:none}
+.mobile-briefing-content{display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:10px;text-align:center;transform-origin:top left;box-sizing:border-box;padding:12px;min-height:100%}
+.mobile-briefing-date{font-size:clamp(17px,4.8vw,23px);font-weight:650;white-space:nowrap}
+.mobile-duty-route{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:clamp(28px,8vw,40px);font-weight:750;width:100%;max-width:100%}
+.mobile-route-arrow{width:clamp(42px,12vw,56px);height:30px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mobile-route-link{display:flex;align-items:center;justify-content:center;flex:none;border:0;background:transparent;color:inherit;padding:2px;cursor:pointer}
+.mobile-duty-crew{font-size:clamp(18px,5vw,24px);font-weight:600;width:100%;text-align:left}
+.mobile-duty-route span{white-space:nowrap}
+.mobile-duty-times{display:flex;justify-content:space-between;width:100%;font-size:clamp(17px,4.5vw,22px);font-weight:600;white-space:nowrap}
+.mobile-duty-totals{display:flex;justify-content:space-between;width:100%;gap:10px;font-size:clamp(16px,4.3vw,21px);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mobile-clock-label{font-size:clamp(15px,4vw,19px);font-weight:650;margin-top:8px;letter-spacing:.08em}
+.mobile-clock{font-size:clamp(38px,10vw,58px);line-height:1.1;font-weight:650;font-variant-numeric:tabular-nums}
+.mobile-wake-heading{display:flex;align-items:center;justify-content:center;gap:8px;font-size:clamp(15px,4vw,19px);font-weight:650;letter-spacing:.08em}
+input.mobile-wake{background:transparent;border:0;color:inherit;text-align:center;padding:0;width:5.5em;min-height:0;box-shadow:none}
+.mobile-wake::-webkit-calendar-picker-indicator{display:none}
+.mobile-alarm{border:0;background:transparent;color:#8b929b;padding:2px}
+.mobile-alarm svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.mobile-alarm.is-on,input.mobile-wake.is-on{color:#d99a53}
+.mobile-briefing-status{font-size:12px;max-width:100%}
+.mobile-tomorrow-clocks p{margin:6px 0;display:flex;justify-content:space-between;gap:24px}
+.mobile-tomorrow-sector{background:transparent;border:0;display:flex;flex-direction:column;align-items:center;font-size:13px;padding:4px;color:inherit}
+@keyframes mobile-briefing-rise{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#mobileBriefingSheet{animation:none}}
+@media(max-width:900px){.mobile-briefing-enabled .nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:900px){
+  .mobile-briefing-enabled .nav{isolation:isolate;left:14px;right:14px;bottom:calc(10px - 2mm + env(safe-area-inset-bottom));width:auto;height:78px;padding:8px 8px 4px;background:transparent;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+  .mobile-briefing-enabled .nav::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:rgba(239,248,255,.11);backdrop-filter:blur(3px) saturate(110%);-webkit-backdrop-filter:blur(3px) saturate(110%);mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%2080'%20preserveAspectRatio%3D'none'%3E%3Cpath%20fill%3D'black'%20d%3D'M200%201%20C184%201%20181%206%20174%2017%20C169%2023%20163%2024%20150%2024%20L40%2024%20C18%2024%204%2034%204%2051%20C4%2068%2018%2078%2040%2078%20L360%2078%20C382%2078%20396%2068%20396%2051%20C396%2034%20382%2024%20360%2024%20L250%2024%20C237%2024%20231%2023%20226%2017%20C219%206%20216%201%20200%201%20Z'%2F%3E%3C%2Fsvg%3E") center / 100% 100% no-repeat;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%2080'%20preserveAspectRatio%3D'none'%3E%3Cpath%20fill%3D'black'%20d%3D'M200%201%20C184%201%20181%206%20174%2017%20C169%2023%20163%2024%20150%2024%20L40%2024%20C18%2024%204%2034%204%2051%20C4%2068%2018%2078%2040%2078%20L360%2078%20C382%2078%20396%2068%20396%2051%20C396%2034%20382%2024%20360%2024%20L250%2024%20C237%2024%20231%2023%20226%2017%20C219%206%20216%201%20200%201%20Z'%2F%3E%3C%2Fsvg%3E") center / 100% 100% no-repeat}
+}
+@media(max-width:520px){
+  .mobile-briefing-enabled .nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px minmax(0,1fr) minmax(0,1fr)}
 }

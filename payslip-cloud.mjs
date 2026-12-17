@@ -1,15 +1,15 @@
 // Private Supabase Storage: <account UUID>/<YYYY-MM>/<document hash>.
-export const PAYSLIP_BUCKET='pilotlog-payslips';
+const PAYSLIP_BUCKET='pilotlog-payslips';
 const monthOK=m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m);
 const idOK=id=>/^[a-f0-9]{64}$/.test(id);
-export function createPayslipCloud(auth,fetcher=fetch){
+export function createPayslipCloud(auth,fetcher=fetch,nativeMode=false){
   async function context(){const session=await auth?.session();if(!session?.user?.id||!session.access_token)return null;return {id:session.user.id,token:session.access_token}}
   async function request(ctx,path,{method='GET',body,contentType}={}){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);
     try{
       // Capacitor's native fetch bridge recognizes File and encodes it as base64.
       // A plain Blob otherwise crosses the bridge as an unserializable JS object.
-      if(globalThis.window?.PilotLogNative?.isNative&&body instanceof Blob&&!(body instanceof File))body=new File([body],'payslip.document',{type:contentType||body.type||'application/octet-stream'});
+      if(nativeMode&&body instanceof Blob&&!(body instanceof File))body=new File([body],'payslip.document',{type:contentType||body.type||'application/octet-stream'});
       const r=await fetcher(`${auth.url()}/storage/v1${path}`,{method,signal:controller.signal,headers:{apikey:auth.key(),Authorization:`Bearer ${ctx.token}`,...(contentType?{'Content-Type':contentType}:{}),'x-upsert':'true'},body});
       if(!r.ok){const message=await r.text();throw Error(`Payslip cloud ${r.status}: ${message.slice(0,200)}`)}
       return r;

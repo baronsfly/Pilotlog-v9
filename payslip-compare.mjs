@@ -53,7 +53,7 @@ export function compareIbcPayslip(parsed,p){
     training:Number.isFinite(c['3019'])&&Number(p.st?.trainingRate)>0?c['3019']/Number(p.st.trainingRate):null,
     sims:Number.isFinite(c['3038'])&&Number(p.st?.simAllowance)>0?c['3038']/Number(p.st.simAllowance):null};
 }
-export function inferCreditMinutes(pay,settings){
+function inferCreditMinutes(pay,settings){
   let remaining=Number(pay);
   if(!Number.isFinite(remaining)||remaining<0)return null;
   const caps=[settings?.t1Max,settings?.t2Max,settings?.t3Max].map(Number),rates=[settings?.t1Rate,settings?.t2Rate,settings?.t3Rate,settings?.t4Rate].map(Number);

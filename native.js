@@ -14,10 +14,10 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
-  // node_modules/@capacitor/core/dist/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/core/dist/index.js
   var ExceptionCode, CapacitorException, getPlatformId, createCapacitor, initCapacitorGlobal, Capacitor, registerPlugin, WebPlugin, encode, decode, CapacitorCookiesPluginWeb, CapacitorCookies, readBlobAsBase64, normalizeHttpHeaders, buildUrlParams, buildRequestInit, CapacitorHttpPluginWeb, CapacitorHttp, SystemBarsStyle, SystemBarType, SystemBarsPluginWeb, SystemBars;
   var init_dist = __esm({
-    "node_modules/@capacitor/core/dist/index.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/core/dist/index.js"() {
       (function(ExceptionCode2) {
         ExceptionCode2["Unimplemented"] = "UNIMPLEMENTED";
         ExceptionCode2["Unavailable"] = "UNAVAILABLE";
@@ -525,14 +525,14 @@
     }
   });
 
-  // node_modules/@capacitor/app/dist/esm/web.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/app/dist/esm/web.js
   var web_exports = {};
   __export(web_exports, {
     AppWeb: () => AppWeb
   });
   var AppWeb;
   var init_web = __esm({
-    "node_modules/@capacitor/app/dist/esm/web.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/app/dist/esm/web.js"() {
       init_dist();
       AppWeb = class extends WebPlugin {
         constructor() {
@@ -577,10 +577,10 @@
     }
   });
 
-  // node_modules/@capacitor/filesystem/dist/esm/definitions.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/definitions.js
   var Directory, Encoding;
   var init_definitions = __esm({
-    "node_modules/@capacitor/filesystem/dist/esm/definitions.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/definitions.js"() {
       (function(Directory2) {
         Directory2["Documents"] = "DOCUMENTS";
         Directory2["Data"] = "DATA";
@@ -600,7 +600,7 @@
     }
   });
 
-  // node_modules/@capacitor/filesystem/dist/esm/web.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/web.js
   var web_exports2 = {};
   __export(web_exports2, {
     FilesystemWeb: () => FilesystemWeb
@@ -626,7 +626,7 @@
   }
   var FilesystemWeb;
   var init_web2 = __esm({
-    "node_modules/@capacitor/filesystem/dist/esm/web.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/web.js"() {
       init_dist();
       init_definitions();
       FilesystemWeb = class _FilesystemWeb extends WebPlugin {
@@ -1173,14 +1173,14 @@
     }
   });
 
-  // node_modules/@capacitor/share/dist/esm/web.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/share/dist/esm/web.js
   var web_exports3 = {};
   __export(web_exports3, {
     ShareWeb: () => ShareWeb
   });
   var ShareWeb;
   var init_web3 = __esm({
-    "node_modules/@capacitor/share/dist/esm/web.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/share/dist/esm/web.js"() {
       init_dist();
       ShareWeb = class extends WebPlugin {
         async canShare() {
@@ -1205,7 +1205,7 @@
     }
   });
 
-  // node_modules/@capacitor/network/dist/esm/web.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/network/dist/esm/web.js
   var web_exports4 = {};
   __export(web_exports4, {
     Network: () => Network,
@@ -1251,7 +1251,7 @@
   }
   var NetworkWeb, Network;
   var init_web4 = __esm({
-    "node_modules/@capacitor/network/dist/esm/web.js"() {
+    "../../../../../Progetto NexA Congelata/node_modules/@capacitor/network/dist/esm/web.js"() {
       init_dist();
       NetworkWeb = class extends WebPlugin {
         constructor() {
@@ -1293,19 +1293,19 @@
     }
   });
 
-  // src/native.js
+  // Common/src/native.js
   init_dist();
 
-  // node_modules/@capacitor/app/dist/esm/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/app/dist/esm/index.js
   init_dist();
   var App = registerPlugin("App", {
     web: () => Promise.resolve().then(() => (init_web(), web_exports)).then((m) => new m.AppWeb())
   });
 
-  // node_modules/@capacitor/filesystem/dist/esm/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/index.js
   init_dist();
 
-  // node_modules/@capacitor/synapse/dist/synapse.mjs
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/synapse/dist/synapse.mjs
   function s(t) {
     t.CapacitorUtils.Synapse = new Proxy(
       {},
@@ -1352,30 +1352,117 @@
     typeof window > "u" || (window.CapacitorUtils = window.CapacitorUtils || {}, window.Capacitor !== void 0 && !t ? s(window) : window.cordova !== void 0 && u(window));
   }
 
-  // node_modules/@capacitor/filesystem/dist/esm/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/filesystem/dist/esm/index.js
   init_definitions();
   var Filesystem = registerPlugin("Filesystem", {
     web: () => Promise.resolve().then(() => (init_web2(), web_exports2)).then((m) => new m.FilesystemWeb())
   });
   f();
 
-  // node_modules/@capacitor/share/dist/esm/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/share/dist/esm/index.js
   init_dist();
   var Share = registerPlugin("Share", {
     web: () => Promise.resolve().then(() => (init_web3(), web_exports3)).then((m) => new m.ShareWeb())
   });
 
-  // node_modules/@capacitor/network/dist/esm/index.js
+  // ../../../../../Progetto NexA Congelata/node_modules/@capacitor/network/dist/esm/index.js
   init_dist();
   var Network2 = registerPlugin("Network", {
     web: () => Promise.resolve().then(() => (init_web4(), web_exports4)).then((m) => new m.NetworkWeb())
   });
 
-  // src/storage.mjs
+  // Common/modules/record-digest.mjs
+  function stableHash128(value) {
+    const s2 = String(value || "");
+    let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+    for (let i = 0, k; i < s2.length; i++) {
+      k = s2.charCodeAt(i);
+      h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+      h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+      h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+      h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+    }
+    h1 = Math.imul(h3 ^ h1 >>> 18, 597399067);
+    h2 = Math.imul(h4 ^ h2 >>> 22, 2869860233);
+    h3 = Math.imul(h1 ^ h3 >>> 17, 951274213);
+    h4 = Math.imul(h2 ^ h4 >>> 19, 2716044179);
+    const out = [(h1 ^ h2 ^ h3 ^ h4) >>> 0, (h2 ^ h1) >>> 0, (h3 ^ h1) >>> 0, (h4 ^ h1) >>> 0];
+    return out.map((v) => v.toString(16).padStart(8, "0")).join("");
+  }
+
+  // Common/modules/database-journal.mjs
+  function valuesStamp(values) {
+    return stableHash128(JSON.stringify(values ?? null));
+  }
+  var replicaMetadata = (database) => ({ replica162: database.replica162 ?? null, preSync162: database.preSync162 ?? null });
+  function captureBase(database, generation, hasJournal = false) {
+    const records = /* @__PURE__ */ new Map();
+    for (const row of database?.records || []) {
+      if (!row?.id) return null;
+      records.set(row.id, row);
+    }
+    return { records, valuesStamp: valuesStamp(database.values), updatedAt: database.updatedAt, generation, hasJournal, replicaStamp: valuesStamp(replicaMetadata(database)) };
+  }
+  function planDatabaseWrite(base, database) {
+    if (!base) return { kind: "snapshot" };
+    const upserts = [], deletedIds = [], live = /* @__PURE__ */ new Set();
+    for (const row of database.records) {
+      if (!row?.id) return { kind: "snapshot" };
+      live.add(row.id);
+      if (base.records.get(row.id) !== row) upserts.push(row);
+    }
+    for (const id of base.records.keys()) if (!live.has(id)) deletedIds.push(id);
+    const values = valuesStamp(database.values) !== base.valuesStamp ? database.values : null;
+    const recordChanges = upserts.length + deletedIds.length;
+    const replica = replicaMetadata(database);
+    const replicaChanged = valuesStamp(replica) !== base.replicaStamp;
+    if (recordChanges === 0 && values == null && !replicaChanged && database.updatedAt === base.updatedAt && !base.hasJournal) return { kind: "skip" };
+    if (base.records.size === 0 || recordChanges / Math.max(base.records.size, 1) > 0.25) return { kind: "snapshot" };
+    return { kind: "journal", journal: {
+      schema: "PilotLog Operational Journal",
+      schemaVersion: 1,
+      baseGeneration: base.generation,
+      baseUpdatedAt: base.updatedAt,
+      upserts,
+      deletedIds,
+      values,
+      updatedAt: database.updatedAt,
+      ...replicaChanged ? { replica } : {}
+    } };
+  }
+  function journalMatches(journal, generation, updatedAt) {
+    return !!journal && journal.schema === "PilotLog Operational Journal" && journal.schemaVersion === 1 && journal.baseGeneration === generation && journal.baseUpdatedAt === updatedAt && Array.isArray(journal.upserts) && Array.isArray(journal.deletedIds);
+  }
+  function applyDatabaseJournal(database, journal) {
+    const deleted = new Set(journal.deletedIds);
+    const upserts = /* @__PURE__ */ new Map();
+    for (const row of journal.upserts) {
+      if (!row || typeof row !== "object" || Array.isArray(row) || !row.id || deleted.has(row.id)) throw Error("Invalid journal record");
+      upserts.set(row.id, row);
+    }
+    const records = [], seen = /* @__PURE__ */ new Set();
+    for (const row of database.records) {
+      if (deleted.has(row.id)) continue;
+      records.push(upserts.get(row.id) || row);
+      if (row.id) seen.add(row.id);
+    }
+    for (const [id, row] of upserts) if (!seen.has(id)) records.push(row);
+    const restored = { ...database, records, values: journal.values == null ? database.values : journal.values, updatedAt: journal.updatedAt || database.updatedAt };
+    if (journal.replica) {
+      for (const key of ["replica162", "preSync162"]) {
+        if (journal.replica[key] == null) delete restored[key];
+        else restored[key] = journal.replica[key];
+      }
+    }
+    return restored;
+  }
+
+  // Common/src/storage.mjs
   function createDatabaseStore(fs, directory, encoding) {
-    let generation = 0;
+    let generation = 0, base = null, openedSnapshot = null;
     const path = (n) => `pilotlog/database-${n}.json`;
-    const valid = (db) => db?.schema === "PilotLog Operational Database" && db.schemaVersion === 1 && Array.isArray(db.records) && db.values && typeof db.values === "object";
+    const journalPath = "pilotlog/journal.json";
+    const valid = (db) => db?.schema === "PilotLog Operational Database" && Number(db.schemaVersion) === 1 && Array.isArray(db.records) && db.values && typeof db.values === "object" && !Array.isArray(db.values) && db.records.every((row) => row && typeof row === "object" && !Array.isArray(row));
     async function readDatabase() {
       const candidates = [];
       let damaged = false;
@@ -1398,33 +1485,137 @@
       candidates.sort((a, b) => b.generation - a.generation);
       if (candidates.length) {
         generation = candidates[0].generation;
-        return candidates[0].database;
+        const snapshot = candidates[0].database;
+        openedSnapshot = snapshot;
+        const journal = await readJournal();
+        const matches = journalMatches(journal, generation, snapshot.updatedAt);
+        const live = matches ? applyDatabaseJournal(snapshot, journal) : snapshot;
+        base = captureBase(snapshot, generation, matches);
+        return live;
       }
       if (damaged) throw Error("Archivio locale non leggibile. Ripristinare un backup prima di continuare.");
       return null;
     }
+    async function readText(target) {
+      try {
+        return (await fs.readFile({ path: target, directory, encoding })).data;
+      } catch (error) {
+        if (missing2(error)) return null;
+        throw error;
+      }
+    }
+    async function readJournal() {
+      const text = await readText(journalPath);
+      const source = text == null ? await readText(journalPath + ".pending") : text;
+      if (source == null) return null;
+      try {
+        return JSON.parse(source);
+      } catch {
+        if (text == null) return null;
+        throw Error("Il giornale locale non \xE8 leggibile. Lo snapshot precedente \xE8 stato conservato.");
+      }
+    }
+    async function deleteJournal() {
+      for (const target of [journalPath, journalPath + ".pending"]) {
+        try {
+          await fs.deleteFile({ path: target, directory });
+        } catch (error) {
+          if (!missing2(error)) throw error;
+        }
+      }
+    }
+    function remember(database, slot) {
+      base = captureBase(database, slot);
+    }
+    async function writeSnapshot(database) {
+      const next = generation + 1;
+      await writeVerified(path(next % 2), JSON.stringify({ generation: next, database }));
+      generation = next;
+      remember(database, generation);
+      await deleteJournal();
+    }
     async function writeDatabase(database) {
       if (!valid(database)) throw Error("Invalid PilotLog database");
-      const next = generation + 1;
-      await fs.writeFile({ path: path(next % 2), directory, encoding, recursive: true, data: JSON.stringify({ generation: next, database }) });
-      generation = next;
+      const plan = planDatabaseWrite(base, database);
+      if (plan.kind === "skip") return;
+      if (plan.kind === "journal") {
+        await writeVerified(journalPath, JSON.stringify(plan.journal));
+        base.hasJournal = true;
+        return;
+      }
+      await writeSnapshot(database);
+    }
+    async function writeVerified(target, data) {
+      const pending = target + ".pending";
+      await fs.writeFile({ path: pending, directory, encoding, recursive: true, data });
+      if ((await fs.readFile({ path: pending, directory, encoding })).data !== data) throw Error("Local write verification failed.");
+      try {
+        await fs.deleteFile({ path: target, directory });
+      } catch (error) {
+        if (!missing2(error)) throw error;
+      }
+      await fs.rename({ from: pending, to: target, directory, toDirectory: directory });
+    }
+    const vaultPath = "pilotlog/account-vault.json";
+    const previousVault = vaultPath + ".previous";
+    function missing2(error) {
+      return error.code === "OS-PLUG-FILE-0008" || /does not exist|not found|no such file/i.test(error.message || "");
+    }
+    async function readVaultFile(target) {
+      let data;
+      try {
+        data = (await fs.readFile({ path: target, directory, encoding })).data;
+      } catch (error) {
+        if (missing2(error)) return null;
+        throw error;
+      }
+      const vault = JSON.parse(data);
+      if (!vault?.accounts || typeof vault.accounts !== "object" || Array.isArray(vault.accounts)) throw new SyntaxError("Invalid account vault");
+      return vault;
+    }
+    async function readAccountVault() {
+      try {
+        const current = await readVaultFile(vaultPath);
+        if (current) return current;
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        const previous = await readVaultFile(previousVault);
+        if (!previous) throw error;
+        return previous;
+      }
+      return await readVaultFile(previousVault) || { accounts: {} };
+    }
+    async function writeAccountVault(vault) {
+      if (!vault?.accounts || typeof vault.accounts !== "object" || Array.isArray(vault.accounts)) throw Error("Invalid account vault");
+      let current;
+      try {
+        current = await readVaultFile(vaultPath);
+      } catch (error) {
+        if (!(error instanceof SyntaxError) || !await readVaultFile(previousVault)) throw error;
+      }
+      if (current) await writeVerified(previousVault, JSON.stringify(current));
+      await writeVerified(vaultPath, JSON.stringify(vault));
     }
     async function clearDatabase() {
-      for (let slot = 0; slot < 2; slot++) try {
-        await fs.deleteFile({ path: path(slot), directory });
-      } catch (e) {
-        if (e.code !== "OS-PLUG-FILE-0008" && !/does not exist|not found|no such file/i.test(e.message || "")) throw e;
+      for (const target of [path(0), path(1), journalPath, vaultPath, previousVault].flatMap((name) => [name, name + ".pending"])) {
+        try {
+          await fs.deleteFile({ path: target, directory });
+        } catch (error) {
+          if (!missing2(error)) throw error;
+        }
       }
       generation = 0;
+      base = null;
+      openedSnapshot = null;
     }
-    return { readDatabase, writeDatabase, clearDatabase };
+    return { readDatabase, writeDatabase, clearDatabase, readAccountVault, writeAccountVault, snapshotDatabase: () => openedSnapshot };
   }
 
-  // src/payslip-storage.mjs
+  // Common/src/payslip-storage.mjs
   function createPayslipStore(fs, directory, encoding) {
     const root = "pilotlog-payslips";
     const validId = (id) => /^[a-f0-9]{64}$/.test(id);
-    const missing = (e) => e.code === "OS-PLUG-FILE-0008" || /does not exist|not found|no such file/i.test(e.message || "");
+    const missing2 = (e) => e.code === "OS-PLUG-FILE-0008" || /does not exist|not found|no such file/i.test(e.message || "");
     const path = (id) => {
       if (!validId(id)) throw Error("Invalid document ID");
       return `${root}/${id}`;
@@ -1446,7 +1637,7 @@
       try {
         entries = (await fs.readdir({ path: root, directory })).files;
       } catch (e) {
-        if (missing(e)) return [];
+        if (missing2(e)) return [];
         throw e;
       }
       return Promise.all(entries.filter((x) => validId(x.name)).map((x) => metadata(x.name)));
@@ -1464,7 +1655,7 @@
           const previous = await metadata(record.id);
           return { duplicate: true, record: previous };
         } catch (e) {
-          if (!missing(e)) throw e;
+          if (!missing2(e)) throw e;
         }
         const { data, ...meta } = record;
         if (typeof data !== "string" || !data.length) throw Error("Empty document");
@@ -1489,13 +1680,173 @@
     return { list, read, save, remove };
   }
 
-  // src/native.js
+  // Common/modules/local-crypto.mjs
+  var algorithm = "AES-GCM";
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder("utf-8", { fatal: true });
+  var format = "NexA encrypted data";
+  function toBase64(bytes) {
+    let text = "";
+    for (let i = 0; i < bytes.length; i += 16384) text += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    return btoa(text);
+  }
+  function fromBase64(text) {
+    return Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
+  }
+  function isEncrypted(value) {
+    return value?.format === format;
+  }
+  var random = (size) => crypto.getRandomValues(new Uint8Array(size));
+  async function webKey(create) {
+    const db = await new Promise((resolve2, reject) => {
+      const request = indexedDB.open("nexa-device-protection", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("keys");
+      request.onsuccess = () => resolve2(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const candidate = create ? await crypto.subtle.generateKey({ name: algorithm, length: 256 }, false, ["encrypt", "decrypt"]) : null;
+      return await new Promise((resolve2, reject) => {
+        const tx = db.transaction("keys", create ? "readwrite" : "readonly"), store2 = tx.objectStore("keys");
+        const request = store2.get("local-v1");
+        let key;
+        request.onsuccess = () => {
+          key = request.result;
+          if (!key && candidate) {
+            key = candidate;
+            store2.add(key, "local-v1");
+          }
+        };
+        tx.oncomplete = () => key ? resolve2(key) : reject(Error("Device key unavailable."));
+        tx.onerror = tx.onabort = () => reject(tx.error || Error("Device key storage failed."));
+      });
+    } finally {
+      db.close();
+    }
+  }
+  var cached;
+  async function deviceKey(create) {
+    if (!cached) {
+      const host = globalThis.window;
+      const provider = host?.PilotLogNative?.isNative ? host.PilotLogNative : host?.NexADesktop;
+      cached = (provider ? Promise.resolve().then(async () => {
+        const raw = fromBase64(await provider.localDataKey(create));
+        try {
+          return await crypto.subtle.importKey("raw", raw, algorithm, false, ["encrypt", "decrypt"]);
+        } finally {
+          raw.fill(0);
+        }
+      }) : webKey(create)).catch((error) => {
+        cached = null;
+        throw error;
+      });
+    }
+    return cached;
+  }
+  function parameters(purpose, iv) {
+    return { name: algorithm, iv, additionalData: encoder.encode("NexA/v1/" + purpose), tagLength: 128 };
+  }
+  async function seal(value, key, purpose) {
+    const iv = random(12), plain = encoder.encode(JSON.stringify(value));
+    const bytes = await crypto.subtle.encrypt(parameters(purpose, iv), key, plain);
+    return { format, version: 1, iv: toBase64(iv), data: toBase64(new Uint8Array(bytes)) };
+  }
+  async function openBytes(value, key, purpose) {
+    if (!isEncrypted(value) || value.version !== 1) throw Error("Unsupported protected format.");
+    const iv = fromBase64(value.iv);
+    if (iv.length !== 12) throw Error("Invalid encryption parameters.");
+    return crypto.subtle.decrypt(parameters(purpose, iv), key, fromBase64(value.data));
+  }
+  async function unseal(value, key, purpose) {
+    return JSON.parse(decoder.decode(await openBytes(value, key, purpose)));
+  }
+  async function protect(value, purpose) {
+    const key = await deviceKey(true), envelope = await seal(value, key, purpose);
+    await openBytes(envelope, key, purpose);
+    return envelope;
+  }
+  async function reveal(value, purpose) {
+    return isEncrypted(value) ? unseal(value, await deviceKey(false), purpose) : value;
+  }
+
+  // Common/src/protected-files.mjs
+  var missing = (e) => e.code === "OS-PLUG-FILE-0008" || /does not exist|not found|no such file/i.test(e.message || "");
+  function protectedFiles(fs, encoding) {
+    const suffix = ".nexa";
+    function purpose(path) {
+      return "file/" + path.replace(/pending-([a-f0-9]{64})/g, "$1").replace(/\.pending$/, "");
+    }
+    async function readProtected(options) {
+      const { data } = await fs.readFile({ ...options, path: options.path + suffix, encoding });
+      const envelope = JSON.parse(data);
+      if (!isEncrypted(envelope)) throw Error("Invalid protected file.");
+      return { data: await reveal(envelope, purpose(options.path)) };
+    }
+    async function writeFile(options) {
+      const envelope = await protect(options.data, purpose(options.path));
+      await fs.writeFile({ ...options, path: options.path + suffix, encoding, data: JSON.stringify(envelope) });
+      if ((await readProtected(options)).data !== options.data) throw Error("Protected file verification failed.");
+    }
+    async function migrate(options) {
+      let original;
+      try {
+        original = await fs.readFile(options);
+      } catch (error) {
+        if (missing(error)) return;
+        throw error;
+      }
+      let verified;
+      try {
+        verified = await readProtected(options);
+      } catch (error) {
+        if (!missing(error)) throw error;
+      }
+      if (!verified) await writeFile({ ...options, data: original.data });
+      else if (verified.data !== original.data) throw Error("Conflicting local file copies.");
+      await fs.deleteFile(options);
+    }
+    return {
+      readFile: readProtected,
+      writeFile,
+      migrate,
+      deleteFile: async (options) => {
+        await fs.deleteFile({ ...options, path: options.path + suffix });
+      },
+      rename: (options) => fs.rename(options.from.endsWith(".pending") ? { ...options, from: options.from + suffix, to: options.to + suffix } : options),
+      readdir: (options) => fs.readdir(options),
+      rmdir: (options) => fs.rmdir(options)
+    };
+  }
+
+  // Common/src/native.js
   var native = Capacitor.isNativePlatform();
-  var store = createDatabaseStore(Filesystem, Directory.Data, Encoding.UTF8);
+  var secureFiles = protectedFiles(Filesystem, Encoding.UTF8);
+  var keyPlugin = registerPlugin(Capacitor.getPlatform() === "ios" ? "NexaNative" : "NexaLocalProtection");
+  async function migrateProtectedFiles() {
+    const directory = Directory.Data, encoding = Encoding.UTF8;
+    for (const name of ["database-0.json", "database-1.json", "journal.json", "account-vault.json", "account-vault.json.previous"]) {
+      for (const ending of ["", ".pending"]) await secureFiles.migrate({ path: "pilotlog/" + name + ending, directory, encoding });
+    }
+    let folders;
+    try {
+      folders = (await Filesystem.readdir({ path: "pilotlog-payslips", directory })).files;
+    } catch (e) {
+      if (e.code === "OS-PLUG-FILE-0008" || /does not exist|not found|no such file/i.test(e.message || "")) return;
+      throw e;
+    }
+    for (const { name } of folders.filter((item) => /^(pending-)?[a-f0-9]{64}$/.test(item.name))) {
+      const root = "pilotlog-payslips/" + name + "/";
+      await secureFiles.migrate({ path: root + "metadata.json", directory, encoding });
+      await secureFiles.migrate({ path: root + "document", directory });
+    }
+  }
+  var store = createDatabaseStore(secureFiles, Directory.Data, Encoding.UTF8);
   window.PilotLogNative = {
     isNative: native,
     ...store,
-    payslips: createPayslipStore(Filesystem, Directory.Data, Encoding.UTF8),
+    migrateProtectedFiles,
+    localDataKey: async (create) => (await keyPlugin.localDataKey({ create })).key,
+    payslips: createPayslipStore(secureFiles, Directory.Data, Encoding.UTF8),
     async exportFile(name, content, type = "text/plain") {
       const safeName = String(name).replace(/[^\w.\-]/g, "_");
       const blob = content instanceof Blob ? content : new Blob([content], { type });
@@ -1508,7 +1859,11 @@
       const path = `pilotlog-export/${Date.now()}-${safeName}`;
       await Filesystem.writeFile({ path, directory: Directory.Cache, recursive: true, data: base64 });
       const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache });
-      await Share.share({ title: safeName, files: [uri], dialogTitle: "Salva o condividi il file" });
+      try {
+        await Share.share({ title: safeName, files: [uri], dialogTitle: "Salva o condividi il file" });
+      } finally {
+        await Filesystem.deleteFile({ path, directory: Directory.Cache });
+      }
     }
   };
   if (native) {
