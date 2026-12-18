@@ -3,14 +3,7 @@
  * Screens are read-only consumers; Payroll supplies money via stub/adapter.
  */
 
-import {
-  normalizeLayoverSettings,
-  layoverFormVisibility,
-  applyLayoverSettingsToPayrollConfig,
-  hasExplicitDeductionBasis,
-  resolveLayoverDeductionBasis,
-  LAYOVER_DEDUCTION_BASES
-} from './layover-settings.mjs';
+import {normalizeLayoverSettings, layoverFormVisibility, applyLayoverSettingsToPayrollConfig} from './layover-settings.mjs';
 import {computeLayoverQuantities, formatPayableText, formatDurationText} from './layover-quantities.mjs';
 import {
   isHistoricalLayover,
@@ -18,7 +11,7 @@ import {
   toPersistedTripRecord,
   fromCoreIncludedActivities
 } from './layover-contracts.mjs';
-import {projectPayrollLayoverAmount} from './universal-payroll.mjs';
+import {normalizeStoredTrip, projectPayrollLayoverAmount} from './universal-payroll.mjs';
 import {
   resolveLayoverDisplay,
   mainLayoverCard,
@@ -32,9 +25,6 @@ export {
   normalizeLayoverSettings,
   layoverFormVisibility,
   applyLayoverSettingsToPayrollConfig,
-  hasExplicitDeductionBasis,
-  resolveLayoverDeductionBasis,
-  LAYOVER_DEDUCTION_BASES,
   computeLayoverQuantities,
   formatPayableText,
   formatDurationText,
@@ -73,11 +63,6 @@ export function createLayoverEngine({
   dutyEndMs,
   creditMinutes,
   isFlight,
-  fundamentalMins,
-  scheduledBlockMinutes,
-  actualBlockMinutes,
-  airTimeMinutes,
-  dutyDurationMinutes,
   stamp
 } = {}){
   const helpers = {
@@ -88,12 +73,7 @@ export function createLayoverEngine({
     dutyStartMs,
     dutyEndMs,
     creditMinutes,
-    isFlight,
-    fundamentalMins,
-    scheduledBlockMinutes,
-    actualBlockMinutes,
-    airTimeMinutes,
-    dutyDurationMinutes
+    isFlight
   };
 
   function currentSettings(){
@@ -116,16 +96,21 @@ export function createLayoverEngine({
     try{
       const cfg = currentSettings();
       const acts = activities || includedForWindow(start, end);
+      const effectiveFlags = {...flags,
+        notReceived: cfg.enableNotReceived && flags.notReceived === true,
+        paidInCash: cfg.enablePaidInCash && flags.paidInCash === true,
+        cashAmount: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashAmount : 0,
+        cashCurrency: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashCurrency : ''};
       const quantities = computeLayoverQuantities({
         start,
         end,
         settings: cfg,
         activities: acts,
-        flags,
+        flags: effectiveFlags,
         helpers
       });
       if(!quantities) return null;
-      const payrollInput = toPayrollLayoverInput({start, end, ...flags, cashAmount: flags.cashAmount, cashCurrency: flags.cashCurrency}, quantities);
+      const payrollInput = toPayrollLayoverInput({start, end, ...effectiveFlags}, quantities);
       const payrollAmount = projectPayrollLayoverAmount({config: {currency: cfg.currency, layover: applyLayoverSettingsToPayrollConfig({currency: cfg.currency}, cfg).layover}, input: payrollInput});
       return {quantities, payrollAmount, settings: cfg, projection: addLayoverProjectionView(quantities, payrollAmount, {currency: cfg.currency})};
     }catch(error){
@@ -151,8 +136,10 @@ export function createLayoverEngine({
         id: input.id,
         createdDate: input.createdDate,
         base: input.base,
-        stations: input.stations,
+        name: input.name,
         start: input.start,
+        allowance: result.payrollAmount && Number.isFinite(Number(result.payrollAmount.amount)) ? Number(result.payrollAmount.amount) : null,
+        allowanceCurrency: result.payrollAmount?.currency ?? null,
         end: input.end,
         remarks: input.remarks,
         cashAmount: input.cashAmount,
@@ -169,13 +156,13 @@ export function createLayoverEngine({
 
   function listSaved(){
     const trips = typeof readTrips === 'function' ? readTrips() : [];
-    return (trips || []).slice().sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    return (trips || []).filter(Boolean).map(normalizeStoredTrip).sort((a, b) => String(b.start).localeCompare(String(a.start)));
   }
 
   function mainCards(nameOf){
     const cfg = currentSettings();
     return listSaved().map(trip => mainLayoverCard(trip, {
-      name: typeof nameOf === 'function' ? nameOf(trip) : trip.stations,
+      name: typeof nameOf === 'function' ? nameOf(trip) : trip.name,
       currency: cfg.currency,
       rate: cfg.rate
     }));
@@ -192,7 +179,7 @@ export function createLayoverEngine({
       const cfg = currentSettings();
       return detailsLayoverView(trip, {name, currency: cfg.currency, rate: cfg.rate});
     },
-    included: (entries, quantities) => includedEntriesView(entries, quantities),
+    included: (entries, quantities) => includedEntriesView(entries, quantities, currentSettings().deduct),
     pdfRows: (trips) => {
       const cfg = currentSettings();
       return pdfLayoverRows(trips, {currency: cfg.currency, rate: cfg.rate});

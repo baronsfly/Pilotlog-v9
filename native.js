@@ -1751,16 +1751,18 @@
     const bytes = await crypto.subtle.encrypt(parameters(purpose, iv), key, plain);
     return { format, version: 1, iv: toBase64(iv), data: toBase64(new Uint8Array(bytes)) };
   }
-  async function unseal(value, key, purpose) {
+  async function openBytes(value, key, purpose) {
     if (!isEncrypted(value) || value.version !== 1) throw Error("Unsupported protected format.");
     const iv = fromBase64(value.iv);
     if (iv.length !== 12) throw Error("Invalid encryption parameters.");
-    const bytes = await crypto.subtle.decrypt(parameters(purpose, iv), key, fromBase64(value.data));
-    return JSON.parse(decoder.decode(bytes));
+    return crypto.subtle.decrypt(parameters(purpose, iv), key, fromBase64(value.data));
+  }
+  async function unseal(value, key, purpose) {
+    return JSON.parse(decoder.decode(await openBytes(value, key, purpose)));
   }
   async function protect(value, purpose) {
     const key = await deviceKey(true), envelope = await seal(value, key, purpose);
-    await unseal(envelope, key, purpose);
+    await openBytes(envelope, key, purpose);
     return envelope;
   }
   async function reveal(value, purpose) {
