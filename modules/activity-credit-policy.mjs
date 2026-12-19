@@ -1,3 +1,4 @@
+import {primaryMinutes} from './activity-credit-assign.mjs';
 /**
  * Stored Credit read, plus pay-only positioning cash eligibility.
  * Credit assignment is activity-credit-assign.mjs. Nothing here recalculates Credit.
@@ -28,6 +29,7 @@ export function createActivityCreditPolicy({
   }
 
   function creditMinsForEntry(entry){
+    if(entry?.payContributions)return primaryMinutes(entry);
     if(!entry||!Object.prototype.hasOwnProperty.call(entry,'credit'))return null;
     return numericTime(entry.credit);
   }

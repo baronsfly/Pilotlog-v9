@@ -1,3 +1,4 @@
+import {primaryMinutes} from './activity-credit-assign.mjs';
 // Native presentation and OS scheduling only. No Core writes or duty calculations.
 import {buildTodayBriefing,briefingCalendarDate,groupsOnBriefingDate} from './today-briefing.mjs';
 import {uuidFromSeed} from './roster-alarm-plan.mjs';
@@ -52,7 +53,7 @@ export function mobileDutyCard(groups,options){
   const crew=companion?`${options.profileRole==='Captain'?'FO':'CPT'}: ${companion}`:'';
   const entries=ordered.flatMap(g=>(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]));
   const unique=[...new Map(entries.filter(e=>e?.id||e?.entryId).map(e=>[e.id||e.entryId,e])).values()];
-  const creditMinutes=unique.reduce((sum,e)=>sum+(storedMinutes(e.credit)||0),0);
+  const creditMinutes=unique.reduce((sum,e)=>sum+(primaryMinutes(e)||0),0);
   let dutyMinutes=0,dutyForecast=false,dutyAvailable=false;
   for(const g of ordered){
     const groupEntries=(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]);
@@ -66,7 +67,7 @@ export function mobileDutyCard(groups,options){
   }
   const nextDay=endEpoch!=null && briefingCalendarDate(endEpoch,zone)===card.tomorrow;
   const end=systemClock(endEpoch)+(nextDay?' +1':''),report=systemClock(card.reportEpoch);
-  return {...card,endEpoch,end,report,leave:systemClock(card.leaveEpoch),wake:systemClock(card.wakeEpoch),stations,routeEntryIds,crew,creditMinutes,creditAvailable:unique.some(e=>storedMinutes(e.credit)!=null),dutyMinutes:dutyAvailable?dutyMinutes:null,firstEntryId:first?.id||'',dutyId,alarmId:dutyId?uuidFromSeed(`nexa-alarm:${dutyId}`):'',activity:active.map(g=>g.activityType||'Flight').filter((x,i,a)=>a.indexOf(x)===i).join(' · ')};
+  return {...card,endEpoch,end,report,leave:systemClock(card.leaveEpoch),wake:systemClock(card.wakeEpoch),stations,routeEntryIds,crew,creditMinutes,creditAvailable:unique.some(e=>primaryMinutes(e)!=null),dutyMinutes:dutyAvailable?dutyMinutes:null,firstEntryId:first?.id||'',dutyId,alarmId:dutyId?uuidFromSeed(`nexa-alarm:${dutyId}`):'',activity:active.map(g=>g.activityType||'Flight').filter((x,i,a)=>a.indexOf(x)===i).join(' · ')};
 }
 
 export function createMobileBriefing({snapshot,plugin,openEntry,formatAirport,alarmKey,formatDuration,supportsAlarms=true}){

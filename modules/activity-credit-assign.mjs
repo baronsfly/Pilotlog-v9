@@ -1,6 +1,6 @@
 /**
- * One Credit assignment. Called only when an entry is written.
- * Readers use the stored entry.credit and do not call this.
+ * Entry preview and assignment share the same rules. Readers use saved
+ * contributions or the original scalar credit for older records.
  */
 
 const ABSENCE=new Set(['Day Off','Sick Leave','Annual Leave','Other Leave']);
@@ -113,29 +113,6 @@ function departureWindowMinutes(from,until){
   return (1440-start)+end;
 }
 
-function inClockWindow(minute,from,until){
-  const start=clockMinute(from),end=clockMinute(until);
-  if(minute==null||start==null||end==null)return false;
-  if(start===end)return minute===start;
-  if(start<end)return minute>=start&&minute<=end;
-  return minute>=start||minute<=end;
-}
-
-function spansClockWindow(startClock,endClock,from,until,timeSpanMins){
-  const start=clockMinute(startClock),end=clockMinute(endClock);
-  const winStart=clockMinute(from),winEnd=clockMinute(until);
-  if(start==null||end==null||winStart==null||winEnd==null)return false;
-  if(inClockWindow(start,from,until)||inClockWindow(end,from,until))return true;
-  const span=timeSpanMins?.(startClock,endClock);
-  if(!Number.isFinite(span)||span<=0)return false;
-  let t=start;
-  const step=Math.max(1,Math.min(30,Math.trunc(span/24)||15));
-  for(let i=0;i<=span;i+=step){
-    if(inClockWindow((start+i)%1440,from,until))return true;
-  }
-  return inClockWindow(end,from,until);
-}
-
 export function creditWindowRejection(settings){
   const night=creditHoursSettingsFrom(settings).companyNight;
   if(!night.enabled)return '';
@@ -155,7 +132,8 @@ function wholeMinutes(value){
 function fixedMinutes(value){
   if(value==null||String(value).trim()==='')return null;
   if(typeof value==='number'&&Number.isFinite(value)&&value>=0)return Math.round(value);
-  return clockMinute(value);
+  const match=String(value).trim().match(/^(\d{1,2}):([0-5]\d)$/);
+  return match?Number(match[1])*60+Number(match[2]):null;
 }
 
 function clockSpan(start,end,timeSpanMins){
@@ -186,31 +164,12 @@ function normalizeFlightBasis(basis){
   return id;
 }
 
-function companyNightApplies(entry,night,deps,timeSpanMins){
-  if(!night.enabled)return false;
-  const percent=Number(night.percent);
-  if(!Number.isFinite(percent))return false;
-  const scope=String(night.scope||'');
-  const dep=String(entry?.dep||'').toUpperCase();
-  const arr=String(entry?.arr||'').toUpperCase();
-  if(scope==='countries'){
-    const country=String(deps.airportCountry?.(dep)||'').toUpperCase();
-    if(!country||!listCodes(night.countries).includes(country))return false;
-  }else if(scope==='airports'){
-    if(!dep||!listCodes(night.airports).includes(dep))return false;
-  }else if(scope&&scope!=='all')return false;
-  if(night.includeReturnSector){
-    const home=String(deps.homeBase||'').toUpperCase();
-    if(!home||arr!==home)return false;
-  }
-  const rule=String(night.applicationRule||'');
-  if(!rule)return true;
-  if(rule==='departureWithin')return inClockWindow(clockMinute(entry?.schedOut||entry?.out),night.from,night.to);
-  if(rule==='arrivalWithin')return inClockWindow(clockMinute(entry?.schedIn||entry?.in),night.from,night.to);
-  if(rule==='timeWithin'){
-    return spansClockWindow(entry?.schedOut||entry?.out,entry?.schedIn||entry?.in,night.from,night.to,timeSpanMins);
-  }
-  return true;
+// Only previously configured entry premiums can alter the stored credit.
+function companyNightApplies(entry,night,deps){
+  if(!night.enabled||!Number.isFinite(Number(night.percent)))return false;
+  if(!night.from&&!night.to)return nightScope(entry,night,deps);
+  const actual=!(entry.schedOut&&entry.schedIn);
+  return nightParts(entry,{...night,windows:[night]},deps,actual)[0]>0;
 }
 
 function timeBasis(entry,basis,timeSpanMins){
@@ -236,7 +195,7 @@ function dutyBasis(entry,box,timeSpanMins){
     const fixed=fixedMinutes(box.fixed);
     return fixed==null?{action:'set',minutes:null}:{action:'set',minutes:fixed};
   }
-  const duration=clockSpan(entry?.onDuty,entry?.offDuty,timeSpanMins);
+  const duration=entry.totalDuty!=null&&entry.totalDuty!==''&&Number.isFinite(Number(entry.totalDuty))?Number(entry.totalDuty):clockSpan(entry.onDuty,entry.offDuty,timeSpanMins);
   if(duration==null)return {action:'set',minutes:null};
   if(basis==='duration')return {action:'set',minutes:wholeMinutes(duration)};
   if(basis==='percentage'){
@@ -265,6 +224,8 @@ function setMinutes(minutes){
 }
 
 export function standbyKindFromEntry(entry){
+  const explicit=String(entry?.standbyType||'').toLowerCase();
+  if(explicit==='home'||explicit==='airport')return explicit;
   const remarks=String(entry?.remarks||'').toUpperCase();
   if(/\bHSBY\b/.test(remarks)||remarks.includes('HOME STANDBY'))return'home';
   if(/\bAIRPORT STANDBY\b/.test(remarks))return'airport';
@@ -272,11 +233,63 @@ export function standbyKindFromEntry(entry){
   return '';
 }
 
+export function trainingRole(row){
+  if(row.dutyType==='Simulator'){
+    if(row.simInstructor&&row.simExaminer)return 'Conflict';
+    return row.simExaminer||row.simulatorRole==='examiner'?'Examiner':row.simInstructor||row.simulatorRole==='instructor'?'Instructor':'Trainee';
+  }
+  if(row.dutyType==='Flight'){
+    if(row.instruction&&row.examiner)return 'Conflict';
+    return row.examiner?'Examiner':row.instruction?'Instructor':Number(row.dualReceived)>0?'Trainee':'';
+  }
+  const role=String(row.trainerType||row.aerolineTrainerType||'').toUpperCase();
+  return role==='GI'?'Instructor':role==='TNE'?'Trainee':'';
+}
+
+export function trainingRule(row,pay,subtype){
+  const role=trainingRole(row);
+  if(!role||role==='Conflict')return null;
+  const id=row.dutyType==='Flight'?'flightTraining':row.dutyType==='Simulator'?'simulatorTraining':
+    row.dutyType==='Ground Duty'&&subtype==='Ground Training'?'groundCourse':'';
+  if(!id)return null;
+  const box=role==='Trainee'?pay?.traineeVariable:pay?.profile?.functions?.training?pay.trainingVariable:null;
+  return box?.[role==='Examiner'?id+'Examiner':id]?.creditRule;
+}
+
+export function creditInputsChanged(old,row,settings,deps){
+  if(!old||old.dutyType!==row.dutyType)return true;
+  const type=row.dutyType;
+  const role=trainingRole(row);
+  if(old.activityStatus==='DRAFT'&&row.activityStatus!=='DRAFT')return true;
+  if(role!==trainingRole(old)||row.groundDutyType!==old.groundDutyType)return true;
+  if(type==='Standby'&&standbyKindFromEntry(old)!==standbyKindFromEntry(row))return true;
+  const rule=trainingRule(row,deps.pay,deps.groundSubtype?.(row));
+  const basis=normalizeFlightBasis(rule?.basis||(
+    type==='Flight'?settings.flight.basis:type==='Positioning'?settings.positioning.basis:
+    type==='Simulator'?settings.simulator[role==='Examiner'?'examiner':role==='Instructor'?'instructor':'pilot']?.basis:
+    type==='Standby'?settings.standby[standbyKindFromEntry(row)]?.basis:settings.ground[deps.groundSubtype?.(row)]?.basis));
+  const keys=({scheduledBlock:['schedOut','schedIn'],actualBlock:['out','in','block'],airTime:['off','on','airTime'],
+    scheduled:['schedOut','schedIn'],actual:['simulatorTime'],duration:['onDuty','offDuty','totalDuty'],
+    percentage:['onDuty','offDuty','totalDuty'],totalDuty:['onDuty','offDuty','totalDuty']})[basis]||[];
+  if(type==='Flight'&&settings.companyNight.enabled)keys.push('date','dep','arr','schedOut','schedIn','out','in');
+  return keys.some(k=>(old[k]??'')!==(row[k]??''));
+}
+
 export function assignActivityCredit(entry,settings,deps={}){
   const cfg=creditHoursSettingsFrom(settings);
   const type=deps.canonicalDutyType?.(entry?.dutyType||'')||entry?.dutyType||'';
   const timeSpanMins=deps.timeSpanMins||(()=>null);
-  if(ABSENCE.has(type))return {action:'keep'};
+  if(ABSENCE.has(type)||entry.locked)return {action:'keep'};
+  if(trainingRole(entry)==='Conflict')return {action:'reject',message:'Choose Instructor or Examiner.'};
+  const training=trainingRule(entry,deps.pay,deps.groundSubtype?.(entry));
+  if(training?.basis){
+    let minutes;
+    if(training.basis==='fixed')minutes=fixedMinutes(training.fixed);
+    else if(type==='Simulator')minutes=simulatorRole(entry,training,timeSpanMins);
+    else if(['duration','percentage'].includes(training.basis))minutes=dutyBasis(entry,training,timeSpanMins).minutes;
+    else minutes=timeBasis(entry,training.basis,timeSpanMins);
+    return setMinutes(minutes==null?null:applyRounding(minutes,training));
+  }
   if(type==='Flight'){
     const rejection=creditWindowRejection(cfg);
     if(rejection)return {action:'reject',message:rejection};
@@ -300,14 +313,9 @@ export function assignActivityCredit(entry,settings,deps={}){
     return setMinutes(applyRounding(base,cfg.positioning));
   }
   if(type==='Simulator'){
+    if(training)return entry.fieldSources?.credit==='calculated'?setMinutes(null):{action:'keep'};
     const roles=cfg.simulator;
-    if(entry?.simInstructor===true&&entry?.simExaminer===true){
-      const instructor=String(roles.instructor.basis)==='fixed'?fixedMinutes(roles.instructor.fixed):null;
-      const examiner=String(roles.examiner.basis)==='fixed'?fixedMinutes(roles.examiner.fixed):null;
-      if(instructor==null||examiner==null)return setMinutes(null);
-      return setMinutes(instructor+examiner);
-    }
-    const box=entry?.simExaminer===true?roles.examiner:entry?.simInstructor===true?roles.instructor:roles.pilot;
+    const box=trainingRole(entry)==='Examiner'?roles.examiner:trainingRole(entry)==='Instructor'?roles.instructor:roles.pilot;
     if(!String(box.basis||''))return {action:'keep'};
     return setMinutes(simulatorRole(entry,box,timeSpanMins));
   }
@@ -317,8 +325,266 @@ export function assignActivityCredit(entry,settings,deps={}){
     return dutyBasis(entry,cfg.standby[kind]||dutyBox(),timeSpanMins);
   }
   if(type==='Ground Duty'){
+    if(training)return entry.fieldSources?.credit==='calculated'?setMinutes(null):{action:'keep'};
     const subtype=deps.groundSubtype?.(entry)||'Ground Training';
     return dutyBasis(entry,cfg.ground[subtype]||dutyBox(),timeSpanMins);
   }
   return {action:'keep'};
+}
+
+// The contractual clock is independent of the astronomical logbook clock.
+export function nightSettings(box,legacy){
+  if(Array.isArray(box.windows))return box;
+  const old=legacy?.enabled;
+  return {...box,enabled:!!(old||box.enabled||box.amount?.enabled||box.creditHours?.enabled||box.percentage?.enabled),
+    tzRef:legacy?.tzRef||'utcOffset',utcOffset:legacy?.utcOffset??0,
+    scope:legacy?.scope||'all',airports:legacy?.airports||'',countries:legacy?.countries||'',
+    applicationRule:legacy?.applicationRule||'timeWithin',includeReturnSector:!!legacy?.includeReturnSector,
+    windows:[{from:legacy?.from||'',to:legacy?.to||'',percent:old?legacy.percent:'',entry:!!old}]};
+}
+
+export function rejectNightWindows(night){
+  if(!night?.enabled)return '';
+  if(night.tzRef==='utcOffset'&&(!Number.isFinite(Number(night.utcOffset))||Number(night.utcOffset)<-12||Number(night.utcOffset)>14))return 'Check the Night Duty UTC offset.';
+  const seen=new Set();
+  for(const w of night.windows||[]){
+    if(!w.from&&!w.to&&night.windows.length===1&&w.entry)continue;
+    const span=departureWindowMinutes(w.from,w.to);
+    if(!span||span<240)return 'Each Night Duty window must cover at least 4 hours.';
+    for(let i=0;i<span;i++){
+      const minute=(clockMinute(w.from)+i)%1440;
+      if(seen.has(minute))return 'Night Duty windows must not overlap.';
+      seen.add(minute);
+    }
+  }
+  return '';
+}
+
+const zoneFormatters=new Map();
+function nightClock(row,night,deps){
+  if(!['departure','arrival'].includes(night.tzRef)){
+    const offset=Math.round((Number(night.utcOffset)||0)*60);
+    return m=>((m+offset)%1440+1440)%1440;
+  }
+  const zone=deps.zone?.(night.tzRef==='arrival'?row.arr:row.dep);
+  const midnight=Date.parse(row.date+'T00:00:00Z');
+  if(!zone||!Number.isFinite(midnight))return null;
+  try{
+    if(!zoneFormatters.has(zone))zoneFormatters.set(zone,new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}));
+    const fmt=zoneFormatters.get(zone);
+    const offsets=new Map();
+    return m=>{
+      const hour=Math.floor(m/60)*60;
+      if(!offsets.has(hour))offsets.set(hour,clockMinute(fmt.format(midnight+hour*60000)));
+      return (offsets.get(hour)+m-hour)%1440;
+    };
+  }catch{return null}
+}
+function nightScope(row,night,deps){
+  const applies=code=>night.scope==='airports'?listCodes(night.airports).includes(String(code||'').toUpperCase()):
+    night.scope==='countries'?listCodes(night.countries).includes(String(deps.airportCountry?.(code)||'').toUpperCase()):true;
+  return applies(row.dep)||(night.includeReturnSector&&applies(row.arr));
+}
+function nightParts(row,night,deps,actual){
+  const start=clockMinute(actual?row.out:row.schedOut),end=clockMinute(actual?row.in:row.schedIn);
+  const result=night.windows.map(()=>0);
+  if(start==null||end==null||!nightScope(row,night,deps))return result;
+  const span=(end-start+1440)%1440;
+  const local=nightClock(row,night,deps);
+  if(!local||!span)return result;
+  const windows=night.windows.map(w=>[clockMinute(w.from),clockMinute(w.to)]);
+  function add(m,n){
+    const t=local(m);
+    const i=windows.findIndex(([a,b])=>a!=null&&b!=null&&(a<b?t>=a&&t<b:t>=a||t<b));
+    if(i>=0)result[i]+=n;
+  }
+  if(night.applicationRule==='departureWithin')add(start,span);
+  else if(night.applicationRule==='arrivalWithin')add(start+span,span);
+  else for(let i=0;i<span;i++)add(start+i,1);
+  return result;
+}
+
+export function nightDutyFacts(flights,night,deps){
+  const totals={nightHours:0,scheduledNightHours:0,nightCreditHours:0,nightBonus:0};
+  if(!night?.enabled||!night.windows?.length)return totals;
+  for(const row of flights){
+    const actual=nightParts(row,night,deps,true),scheduled=nightParts(row,night,deps,false);
+    const flown=clockMinute(row.out)!=null&&clockMinute(row.in)!=null;
+    const minutes=flown?actual:scheduled;
+    const duration=deps.timeSpanMins(flown?row.out:row.schedOut,flown?row.in:row.schedIn);
+    for(const [i,w] of night.windows.entries()){
+      totals.nightHours+=actual[i]/60;
+      totals.scheduledNightHours+=scheduled[i]/60;
+      if(!minutes[i]||!(duration>0))continue;
+      const credit=(Number(primaryMinutes(row))||0)*minutes[i]/duration/60;
+      totals.nightCreditHours+=credit;
+      if(!w.entry)totals.nightBonus+=credit*(Number(w.percent)||0)/100;
+    }
+  }
+  return totals;
+}
+
+// Stable method IDs also identify the independent monthly accumulators.
+const tierIds={time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
+const methodNames={time:'Flight',duty:'Duty',air:'Air Time',distance:'Distance',sector:'Sector'};
+const timeFields={scheduledBlock:'schedBlock',actualBlock:'block',airTime:'airTime',duration:'totalDuty',totalDuty:'totalDuty',percentage:'totalDuty',scheduled:'schedBlock',actual:'simulatorTime',fixed:'fixed'};
+const sourceClocks={schedBlock:['schedOut','schedIn'],block:['out','in'],airTime:['off','on'],totalDuty:['onDuty','offDuty']};
+function readNumber(value){
+  if(value==null||value==='')return null;
+  return Number.isFinite(Number(value))?Number(value):fixedMinutes(value);
+}
+export function contributionValue(row,item){
+  if(!item)return null;
+  if(item.source==='sector')return 1;
+  if(Object.prototype.hasOwnProperty.call(item,'minutes'))return readNumber(item.minutes);
+  return readNumber(row[item.source]);
+}
+export function primaryMinutes(row){
+  const time=row?.payContributions?.find(x=>x.method==='time');
+  return time?contributionValue(row,time):readNumber(row?.credit);
+}
+export function creditLabels(row){
+  return (row.payContributions||[]).filter(c=>c.minutes!=null).map(c=>({
+    label:'Credit · '+(c.method==='time'&&row.dutyType!=='Flight'?row.dutyType:methodNames[c.method]),minutes:c.minutes
+  }));
+}
+function primaryRule(row,settings,deps){
+  const training=trainingRule(row,deps.pay,deps.groundSubtype?.(row));
+  if(training?.basis)return training;
+  switch(row.dutyType){
+    case 'Flight':return settings.flight;
+    case 'Positioning':return settings.positioning;
+    case 'Simulator':return training||settings.simulator[trainingRole(row)==='Examiner'?'examiner':trainingRole(row)==='Instructor'?'instructor':'pilot'];
+    case 'Standby':return settings.standby[standbyKindFromEntry(row)];
+    case 'Ground Duty':return training||settings.ground[deps.groundSubtype?.(row)];
+  }
+}
+function timeContribution(method,rule){
+  const basis=normalizeFlightBasis(rule?.basis);
+  const source=timeFields[basis];
+  if(!source)return null;
+  const item={method,tierId:tierIds[method],source,unit:'min'};
+  if(basis==='fixed')item.minutes=fixedMinutes(rule.fixed);
+  if(basis==='percentage'||rule.usePercent)item.percent=rule.percent===''||rule.percent==null?null:Number(rule.percent);
+  if(rule.rounding&&basis!=='fixed')item.rounding={rounding:true,minutes:Number(rule.minutes),direction:rule.direction};
+  return item;
+}
+function methodsFor(row,settings,deps){
+  const pay=deps.pay,variable=pay.variable,flight=row.dutyType==='Flight';
+  const items=[];
+  const primary=primaryRule(row,settings,deps);
+  if(pay.paymentTiers.enabled||variable.time.enabled){
+    const t=timeContribution('time',primary);
+    if(t){
+      if(flight&&settings.companyNight.enabled&&!trainingRule(row,pay,deps.groundSubtype?.(row))?.basis){
+        const {enabled,percent,scope,countries,airports,from,to,tzRef,utcOffset,applicationRule,includeReturnSector}=settings.companyNight;
+        t.premium={enabled,percent,scope,countries,airports,from,to,tzRef,utcOffset,applicationRule,includeReturnSector};
+      }
+      items.push(t);
+    }
+  }
+  for(const key of ['duty','air']){
+    const box=variable[key];
+    if(!box?.enabled||key==='air'&&!flight)continue;
+    items.push(timeContribution(key,{...box,basis:key==='air'?'airTime':'duration'}));
+  }
+  if(flight||row.dutyType==='Positioning'){
+    if(variable.distance.enabled)items.push({method:'distance',tierId:tierIds.distance,source:'distanceNm',unit:'NM',basis:variable.distance.basis});
+    if(variable.sector.enabled)items.push({method:'sector',tierId:tierIds.sector,source:'sector',unit:'sector'});
+  }
+  return items;
+}
+
+// No tier rates or monthly totals are stored on an Entry.
+export function bindContributions(input,previous,settings,deps){
+  if(previous?.locked||input.locked||input.creditImported||input.source==='logten'||ABSENCE.has(input.dutyType))return input;
+  const row={...input};
+  const same=previous&&previous.dutyType===row.dutyType;
+  const saved=same&&Array.isArray(previous.payContributions)?previous.payContributions:null;
+  const roleChanged=same&&(trainingRole(previous)!==trainingRole(row)||previous.groundDutyType!==row.groundDutyType||
+    (row.dutyType==='Standby'&&standbyKindFromEntry(previous)!==standbyKindFromEntry(row)));
+  let items=saved||methodsFor(row,settings,deps);
+  if(roleChanged&&saved&&saved.some(item=>item.method==='time')){
+    const time=methodsFor(row,settings,deps).filter(x=>x.method==='time');
+    items=[...time,...saved.filter(x=>x.method!=='time')];
+  }
+  const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
+  if(manual)items=items.filter(x=>x.method!=='time');
+
+  const result=[];
+  for(const original of items){
+    const item={...original},field=item.source;
+    if(item.method==='distance'){
+      const moved=previous&&(previous.dep!==row.dep||previous.arr!==row.arr);
+      const auto=previous?.fieldSources?.distanceNm==='calculated';
+      if(!moved&&row.distanceNm==null&&previous?.distanceNm!=null&&input.fieldSources?.distanceNm!=='manual')row.distanceNm=previous.distanceNm;
+      if(auto&&!moved&&row.distanceNm===previous.distanceNm)row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
+      if(row.distanceNm==null||row.distanceNm===''||(auto&&moved&&row.distanceNm===previous.distanceNm)){
+        row.distanceNm=deps.resolveNm(row,item.basis);
+        row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
+      }else if(!auto||Number(previous.distanceNm)!==Number(row.distanceNm)){
+        row.fieldSources={...row.fieldSources,distanceNm:'manual'};
+      }
+    }else if(item.unit==='min'){
+      const pair=sourceClocks[field];
+      if(pair&&field!=='totalDuty'&&row[pair[0]]&&row[pair[1]]&&
+        (row[field]==null||row[field]===''||previous&&pair.some(k=>row[k]!==previous[k])&&row[field]===previous[field])&&
+        !row.manualFields?.[field]&&!row.timeOverrides?.[field]){
+        row[field]=deps.timeSpanMins(row[pair[0]],row[pair[1]]);
+      }
+      if(field==='totalDuty'&&row.totalDuty==null&&!row.dutyRootId&&row.onDuty&&row.offDuty&&!row.manualDutyMode){
+        row.totalDuty=deps.timeSpanMins(row.onDuty,row.offDuty);
+      }
+      const value=field==='fixed'?item.minutes:readNumber(row[field]);
+      const changed=!saved||!saved.includes(original)||row[field]!==previous[field]||
+        (item.premium&&['date','dep','arr','schedOut','schedIn','out','in'].some(k=>row[k]!==previous[k]));
+      if(changed){
+        delete item.minutes;
+        const premium=item.premium&&companyNightApplies(row,item.premium,deps);
+        if(field==='fixed'||item.rounding||item.percent!==undefined||premium){
+          let n=item.percent===null?null:value;
+          if(n!=null&&item.percent!=null)n=n*item.percent/100;
+          if(n!=null&&item.rounding)n=applyRounding(n,item.rounding);
+          if(n!=null&&premium)n*=1+Number(item.premium.percent)/100;
+          item.minutes=n==null?null:wholeMinutes(n);
+        }
+      }
+    }
+    result.push(item);
+  }
+  if(!manual){
+    delete row.credit;
+    if(row.coreInput?.creditDisplay)row.coreInput={...row.coreInput,creditDisplay:''};
+    row.fieldSources={...row.fieldSources,credit:'calculated'};
+  }
+  row.payContributions=result;
+  return row;
+}
+
+export function monthlyContributions(rows){
+  const totals={duty:0,air:0,distance:0,sector:0,distanceMissing:false,methods:[],items:[]};
+  const seen=new Set(),duties=new Set(),methods=new Set();
+  for(const row of rows){
+    for(const item of row.payContributions||[]){
+      const {method,tierId}=item;
+      if(tierIds[method]!==tierId||seen.has(row.id+'|'+method))continue;
+      const value=contributionValue(row,item);
+      methods.add(method);
+      if(value==null){
+        if(method==='distance')totals.distanceMissing=true;
+        continue;
+      }
+      if(method==='duty'){
+        const id=row.dutyRootId||row.id;
+        if(value<=0||duties.has(id))continue;
+        duties.add(id);
+      }
+      seen.add(row.id+'|'+method);
+      totals.items.push({id:row.id,method,tierId,value,unit:item.unit});
+      // Primary time already flows through the roster credit reader.
+      if(method!=='time')totals[method]+=value;
+    }
+  }
+  totals.methods=[...methods];
+  return totals;
 }
