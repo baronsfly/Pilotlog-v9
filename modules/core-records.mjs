@@ -222,11 +222,19 @@ export function createCoreActivityWriter({
       const old=prior.get(row.id);
       if(old){
         if(old===row)return old;
+        // Creation belongs to the first insert, even when replacing a whole row.
+        // Never backfill an existing activity that predates this field.
+        if(Object.hasOwn(old,'createdAt'))row={...row,createdAt:old.createdAt};
+        else if(Object.hasOwn(row,'createdAt')){
+          row={...row};
+          delete row.createdAt;
+        }
         const hash=contentHash(row);
         if(storedHash(old)===hash||contentHash(normalizeCoreActivity(old))===hash)return old;
       }
       const revision=old?recordRevision(old)+1:Math.max(1,recordRevision(row));
-      return {...row,_syncRev:revision,_updatedAt:new Date().toISOString()};
+      const now=new Date().toISOString();
+      return {...row,...(!old?{createdAt:row.createdAt||now}:{}),_syncRev:revision,_updatedAt:now};
     });
     if(next.length===prior.size&&next.every(row=>prior.get(row.id)===row))return false;
     recordsReplacing(db.records,next,prior);

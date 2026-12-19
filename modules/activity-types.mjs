@@ -7,7 +7,8 @@ export const ACTIVITY_MENU=Object.freeze([
   'Day Off',
   'Sick Leave',
   'Annual Leave',
-  'Other Leave'
+  'Other Leave',
+  'Custom 1','Custom 2','Custom 3','Custom 4'
 ]);
 
 export const GROUND_DUTY_SUBTYPES=Object.freeze([

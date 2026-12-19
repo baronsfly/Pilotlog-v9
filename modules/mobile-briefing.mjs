@@ -1,5 +1,5 @@
 // Native presentation and OS scheduling only. No Core writes or duty calculations.
-import {buildTodayBriefing,briefingCalendarDate} from './today-briefing.mjs';
+import {buildTodayBriefing,briefingCalendarDate,groupsOnBriefingDate} from './today-briefing.mjs';
 import {uuidFromSeed} from './roster-alarm-plan.mjs';
 
 export function systemClock(epoch){
@@ -25,15 +25,10 @@ function clockDistance(start,end){
   return ((eh*60+em)-(sh*60+sm)+1440)%1440;
 }
 export function mobileGroupsOnDate(groups,day){
-  const midnight=new Date(`${day}T00:00:00`).getTime();
-  return groups.filter(group=>{
-    const start=stamp(group.date,group.start);
-    if(start==null)return group.date===day;
-    return briefingCalendarDate(start)===day||(start<midnight&&groupEndEpoch(group)>midnight);
-  });
+  return groupsOnBriefingDate(groups,day);
 }
 export function mobileDutyCard(groups,options){
-  const ordered=groups.slice().sort((a,b)=>`${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`));
+  const ordered=groups.slice().sort((a,b)=>(a.briefingStart-b.briefingStart)||`${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`));
   // start is the final Roster reporting value. Never run its alternative reporting fallback.
   const input=ordered.map(g=>({...g,onDuty:g.start,items:(g.items||[]).map((x,i)=>i?x:{...x,onDuty:g.start})}));
   const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -55,13 +50,12 @@ export function mobileDutyCard(groups,options){
   const dutyId=active[0]?.items?.[0]?.id||active[0]?.entryId||active[0]?.dutyId||'';
   const companion=options?.profileRole==='Captain'?first?.sicName:options?.profileRole==='First Officer'?first?.picName:'';
   const crew=companion?`${options.profileRole==='Captain'?'FO':'CPT'}: ${companion}`:'';
-  const entries=ordered.flatMap(g=>(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]).filter(e=>(e.date||g.date)===options.date));
+  const entries=ordered.flatMap(g=>(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]));
   const unique=[...new Map(entries.filter(e=>e?.id||e?.entryId).map(e=>[e.id||e.entryId,e])).values()];
   const creditMinutes=unique.reduce((sum,e)=>sum+(storedMinutes(e.credit)||0),0);
   let dutyMinutes=0,dutyForecast=false,dutyAvailable=false;
   for(const g of ordered){
-    const groupEntries=(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]).filter(e=>(e.date||g.date)===options.date);
-    if(!groupEntries.length&&g.date!==options.date)continue;
+    const groupEntries=(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]);
     if(groupEntries.length&&g.status==='done'&&groupEntries.every(e=>storedMinutes(e.totalDuty)!=null)){
       dutyMinutes+=groupEntries.reduce((sum,e)=>sum+storedMinutes(e.totalDuty),0);
       dutyAvailable=true;
@@ -70,7 +64,8 @@ export function mobileDutyCard(groups,options){
       if(estimate!=null){dutyMinutes+=estimate;dutyAvailable=true;dutyForecast=true}
     }
   }
-  const end=systemClock(endEpoch),report=systemClock(card.reportEpoch);
+  const nextDay=endEpoch!=null && briefingCalendarDate(endEpoch,zone)===card.tomorrow;
+  const end=systemClock(endEpoch)+(nextDay?' +1':''),report=systemClock(card.reportEpoch);
   return {...card,endEpoch,end,report,leave:systemClock(card.leaveEpoch),wake:systemClock(card.wakeEpoch),stations,routeEntryIds,crew,creditMinutes,creditAvailable:unique.some(e=>storedMinutes(e.credit)!=null),dutyMinutes:dutyAvailable?dutyMinutes:null,firstEntryId:first?.id||'',dutyId,alarmId:dutyId?uuidFromSeed(`nexa-alarm:${dutyId}`):'',activity:active.map(g=>g.activityType||'Flight').filter((x,i,a)=>a.indexOf(x)===i).join(' · ')};
 }
 

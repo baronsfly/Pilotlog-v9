@@ -55,24 +55,14 @@ export function createLayoverEngine({
   currency,
   readTrips,
   listIncludedActivities,
-  entryStartMs,
-  entryEndMs,
-  blockStartMs,
-  blockEndMs,
   dutyStartMs,
   dutyEndMs,
-  creditMinutes,
   isFlight,
   stamp
 } = {}){
   const helpers = {
-    entryStartMs,
-    entryEndMs,
-    blockStartMs,
-    blockEndMs,
     dutyStartMs,
     dutyEndMs,
-    creditMinutes,
     isFlight
   };
 
@@ -101,18 +91,27 @@ export function createLayoverEngine({
         paidInCash: cfg.enablePaidInCash && flags.paidInCash === true,
         cashAmount: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashAmount : 0,
         cashCurrency: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashCurrency : ''};
-      const quantities = computeLayoverQuantities({
-        start,
-        end,
-        settings: cfg,
-        activities: acts,
-        flags: effectiveFlags,
-        helpers
-      });
-      if(!quantities) return null;
-      const payrollInput = toPayrollLayoverInput({start, end, ...effectiveFlags}, quantities);
-      const payrollAmount = projectPayrollLayoverAmount({config: {currency: cfg.currency, layover: applyLayoverSettingsToPayrollConfig({currency: cfg.currency}, cfg).layover}, input: payrollInput});
-      return {quantities, payrollAmount, settings: cfg, projection: addLayoverProjectionView(quantities, payrollAmount, {currency: cfg.currency})};
+      const {tiers,...common}=cfg;
+      const parts=[];
+      for(const [index,tier] of (tiers.length?tiers:[{}]).entries()){
+        const settings={...common,...tier};
+        const q=computeLayoverQuantities({start,end,settings,activities:acts,flags:effectiveFlags,helpers});
+        if(!q)return null;
+        const input=toPayrollLayoverInput({start,end,...effectiveFlags},q);
+        // Cash and common allowances belong to the trip, not each tariff.
+        if(index)Object.assign(input,{off:false,holiday:false,cashAmount:0});
+        const money=stubPayrollLayoverAmount(input,settings);
+        parts.push({q,money});
+      }
+      const quantities={...parts[0].q,warnings:[...new Set(parts.flatMap(p=>p.q.warnings))]};
+      const total=key=>parts.reduce((sum,p)=>sum+Math.round((p.money[key]||0)*100),0)/100;
+      const payrollAmount={...parts[0].money,amount:total('amount'),tax:total('tax'),
+        components:parts.flatMap(p=>p.money.components)};
+      quantities.allowanceTax=payrollAmount.tax;
+      if(parts.length>1)quantities.tierResults=parts.map(({q,money})=>({
+        text:formatPayableText(q),deduction:q.deduct.label,minutes:q.deductedMinutes,amount:money.amount,tax:money.tax
+      }));
+      return {quantities,payrollAmount,settings:cfg,projection:addLayoverProjectionView(quantities,payrollAmount,{currency:cfg.currency})};
     }catch(error){
       console.error('layover calculate failed', error);
       throw error;
@@ -128,13 +127,11 @@ export function createLayoverEngine({
         off: input.off,
         cashAmount: input.cashAmount,
         cashCurrency: input.cashCurrency,
-        creditMins: input.creditMins
       }, input.activities);
       if(!result) return null;
       return toPersistedTripRecord({
         existing: input.existing || null,
         id: input.id,
-        createdDate: input.createdDate,
         base: input.base,
         name: input.name,
         start: input.start,
@@ -144,7 +141,6 @@ export function createLayoverEngine({
         remarks: input.remarks,
         cashAmount: input.cashAmount,
         cashCurrency: input.cashCurrency,
-        creditMins: input.creditMins,
         quantities: result.quantities,
         stamp: stamp || ((row) => row)
       });

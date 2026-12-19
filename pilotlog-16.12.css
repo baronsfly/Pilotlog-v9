@@ -880,8 +880,7 @@ button:active,.filebtn:active{transform:translateY(1px)}
   overflow:hidden;
 }
 .roster-calendar-day.outside{background:#f8fafc;color:#a4afbb}
-.roster-calendar-day.layover{background:#e8eef5}
-.roster-calendar-day.outside.layover{background:#e2e8f0}
+.roster-calendar-day.layover,.roster-calendar-day.outside.layover{background:var(--layover-color)}
 .roster-calendar-day.today{box-shadow:inset 0 0 0 2px #3b82f6}
 .roster-calendar-day.selected{background:var(--pl-navy);color:#fff;box-shadow:inset 0 0 0 2px var(--pl-navy)}
 .roster-calendar-day.selected.layover{background:var(--pl-navy)}
@@ -1571,3 +1570,35 @@ input.mobile-wake{background:transparent;border:0;color:inherit;text-align:cente
 @media(max-width:520px){
   .mobile-briefing-enabled .nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 72px minmax(0,1fr) minmax(0,1fr)}
 }
+
+/* Temporary review colour for Next phases 1 and 2. */
+#activityTypePicker .next-label, #flightForm .next-label,
+#expiryNumberLabel.next-label {color:#098346 !important;font-weight:650}
+#flightForm .entry-time-rows .next-duration label,
+#flightForm .entry-time-rows .next-role label {color:#098346 !important;overflow-wrap:anywhere}
+#flightForm .entry-time-rows .next-role select {min-width:0;width:100%}
+#flightForm.activity-layout [data-time-group="simulatorInstructor"],
+#flightForm.activity-layout [data-time-group="simulatorExaminer"] {order:2}
+#flightForm .entry-time-rows [data-time-group^="custom"] {order:5}
+#flightForm [data-entry-field="trainerType"] {order:4}
+#flightForm [data-entry-field="trainerType"] select {min-width:0;width:100%}
+
+/* Next review labels in Settings, aligned with the existing Entry colour. */
+#activityLabelsEditor .next-label, #timeGroupTotals .next-label,
+#timeGroupSettingsBody .next-label th, #timeGroupSettingsBody .next-label input[type="text"] {
+  color:#098346;
+  font-weight:650;
+}
+#timeGroupSettingsBody input[type="text"] {width:100%;min-width:0;box-sizing:border-box}
+#settingsView .time-group-table {min-width:0;table-layout:fixed}
+#settingsView .time-group-table th:first-child {width:42%;overflow-wrap:anywhere}
+@media(max-width:540px){
+  #settingsView .time-group-table :is(th,td) {padding:8px 3px}
+  #settingsView .time-group-table thead th {font-size:12px;overflow-wrap:anywhere}
+  #timeGroupSettingsBody input[type="text"] {font-size:16px;padding:6px 3px}
+}
+
+#paySettingsForm .lay-tier{min-width:0;margin:10px 0}
+#paySettingsForm .lay-tier .pay-fixed-row,#paySettingsForm .payroll-step>.lay-extras{grid-template-columns:repeat(2,minmax(0,1fr))}
+#paySettingsForm .lay-tier .pay-fixed-row+.pay-fixed-row{margin-top:8px}
+#paySettingsForm details[data-role] summary{padding:12px 0;font-weight:600}

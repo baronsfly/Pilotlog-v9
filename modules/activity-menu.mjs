@@ -15,6 +15,9 @@ export const ACTIVITY_RULES=Object.freeze({
 });
 
 const DEFAULT_ACTIVITY_META=Object.freeze({
+  ...Object.fromEntries([1,2,3,4].map(n=>['Custom '+n,Object.freeze({
+    label:'Custom '+n,code:'',color:'#64748b'
+  })])),
   Flight:Object.freeze({label:'Flight',code:'FLT',color:'#2563eb'}),
   Simulator:Object.freeze({label:'Simulator',code:'SIM',color:'#7c3aed'}),
   Standby:Object.freeze({label:'Standby',code:'STBY',color:'#ea580c'}),
@@ -40,7 +43,8 @@ export function activityRule(value){
 }
 
 export function mergeActivityMeta(stored={}){
-  const out={};
+  const color=String(stored.Layover?.color||'').toLowerCase();
+  const out={Layover:{color:/^#[0-9a-f]{6}$/.test(color)?color:'#e8eef5'}};
   for(const type of ACTIVITY_MENU){
     const base=DEFAULT_ACTIVITY_META[type]||{label:type,code:'',color:''};
     const src=stored[type]&&typeof stored[type]==='object'?stored[type]:{};

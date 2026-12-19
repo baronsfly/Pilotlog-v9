@@ -122,14 +122,32 @@ export function briefingPlace({date,homeBase,firstDep,trips=[]}={}){
   return onTrip?'hotel':'home';
 }
 
-export function groupsOnBriefingDate(byDate,date){
-  const map=byDate instanceof Map?byDate:new Map(Object.entries(byDate||{}));
-  const day=map.get(date)||[];
-  const overnight=(map.get(shiftIsoDate(date,-1))||[]).filter(group=>{
-    if(isOffGroup(group)||!group?.start||!group?.end)return false;
-    return String(group.end)<String(group.start);
+// A service belongs to its local reporting day, including all linked return legs.
+export function groupsOnBriefingDate(source,date,zone){
+  const groups=Array.isArray(source)?source:[...(source instanceof Map?source.values():Object.values(source||{}))].flat();
+  const starts=new Map();
+  const rows=groups.map(group=>{
+    const first=group.items?.[0]||group;
+    const root=first.dutyRootId||(first.dutyControl?first.id:'');
+    const key=root?'root:'+root:first.screenshotDutyStart?'shot:'+first.screenshotDutyStart:
+      first.aerolineBlockId?'block:'+first.aerolineBlockId:null;
+    let start=zuluEpoch(group.date,group.start);
+    const departure=zuluEpoch(first.date||group.date,first.std||first.schedOut);
+    // Reporting before a departure just after UTC midnight.
+    if(start!=null && departure!=null && start>departure && !first.screenshotDutyStart)start-=86400000;
+    const control=Date.parse(first.dutyControl?.start);
+    if(Number.isFinite(control))start=control;
+    if(key && start!=null && (!starts.has(key)||start<starts.get(key)))starts.set(key,start);
+    return {group,key,start};
   });
-  return overnight.concat(day);
+  const dates=new Map();
+  return rows.filter(({group,key,start})=>{
+    const report=starts.get(key)??start;
+    if(report==null)return group.date===date;
+    if(Math.abs(report-Date.parse(date+'T00:00:00Z'))>2*86400000)return false;
+    if(!dates.has(report))dates.set(report,briefingCalendarDate(report,zone));
+    return dates.get(report)===date;
+  }).map(({group,start})=>start==null?group:{...group,briefingStart:start});
 }
 
 function firstStation(groups){
@@ -208,7 +226,7 @@ export function buildTodayBriefing({
   now=Date.now()
 }={}){
   const day=String(date||'').slice(0,10);
-  const list=(groups||[]).slice().sort((a,b)=>String(a.sortTime||a.start||'99:99').localeCompare(String(b.sortTime||b.start||'99:99')));
+  const list=(groups||[]).slice().sort((a,b)=>(a.briefingStart-b.briefingStart)||String(a.sortTime||a.start||'99:99').localeCompare(String(b.sortTime||b.start||'99:99')));
   const sectors=sectorsFromGroups(list,selfName);
   const empty=!list.length;
   const off=!sectors.length;
@@ -220,6 +238,7 @@ export function buildTodayBriefing({
     for(const group of list){
       if(isOffGroup(group))continue;
       report=rosterValues?(group.start?{date:group.date,time:group.start,station:group.dep}:null):reportFromGroup(group,reportBeforeMins);
+      if(report && group.briefingStart!=null && report.time===group.start)report.date=new Date(group.briefingStart).toISOString().slice(0,10);
       if(rosterValues||report?.time)break;
     }
   }

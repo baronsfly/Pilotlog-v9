@@ -47,7 +47,6 @@ export function toPayrollLayoverInput(trip, quantities){
 export function toPersistedTripRecord({
   existing = null,
   id,
-  createdDate,
   base,
   name,
   start,
@@ -55,7 +54,6 @@ export function toPersistedTripRecord({
   remarks = '',
   cashAmount = 0,
   cashCurrency = '',
-  creditMins = null,
   allowance = null,
   allowanceCurrency = null,
   quantities,
@@ -72,10 +70,9 @@ export function toPersistedTripRecord({
     ? (storedAllowance > 0 ? String(prior?.allowanceCurrency || '').toUpperCase() : '')
     : (storedAllowance > 0 ? String(allowanceCurrency || prior?.allowanceCurrency || '').toUpperCase() : '');
 
-  return stamp({
+  const record=stamp({
     ...prior,
     id,
-    ...(existing ? {} : {createdDate}),
     base: String(base || prior?.base || '').toUpperCase(),
     name: String(name ?? prior?.name ?? '').toUpperCase(),
     start,
@@ -83,6 +80,8 @@ export function toPersistedTripRecord({
     trip: q?.totalDurationMinutes ?? prior?.trip ?? 0,
     duty: q?.deductedMinutes ?? prior?.duty ?? 0,
     layover: q?.totalPayableMinutes ?? prior?.layover ?? 0,
+    payableUnit:q?.payableUnit, payableQuantity:q?.payableQuantity,
+    tierResults:q?.tierResults, allowanceTax:q?.allowanceTax??0,
     allowance: storedAllowance,
     allowanceCurrency: storedCurrency,
     payslipInclusion,
@@ -93,9 +92,13 @@ export function toPersistedTripRecord({
     off: !!q?.off,
     cashAmount: Number(cashAmount) || 0,
     cashCurrency: Number(cashAmount) > 0 ? String(cashCurrency || '').toUpperCase() : '',
-    creditMins: Math.max(0, Math.round(Number(creditMins ?? prior?.creditMins) || 0)) || 0,
     remarks: String(remarks || '').trim()
   });
+  if(!existing){
+    const createdAt=record._updatedAt||new Date().toISOString();
+    return {...record,createdAt};
+  }
+  return record;
 }
 
 /**
@@ -108,8 +111,9 @@ export function fromCoreIncludedActivities(activities = []){
     dutyType: activity.dutyType || '',
     dep: activity.dep || '',
     arr: activity.arr || '',
-    credit: Number(activity.credit) || 0,
-    totalDuty: Number(activity.totalDuty) || 0,
+    schedBlock: activity.schedBlock, block: activity.block, airTime: activity.airTime,
+    totalDuty: activity.totalDuty, dutyRootId: activity.dutyRootId, dutyControl: activity.dutyControl,
+    sim: activity.sim, locked: activity.locked,
     out: activity.out || '',
     in: activity.in || '',
     onDuty: activity.onDuty || '',

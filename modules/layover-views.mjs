@@ -37,7 +37,7 @@ export function resolveLayoverDisplay(trip = {}, opts = {}){
     : '';
   return {
     payableMins,
-    payableText: formatDurationText(payableMins),
+    payableText: row.tierResults?.length ? row.tierResults.map(t=>t.text).join(" + ") : row.payableUnit && row.payableQuantity!=null ? formatPayableText({...row,totalPayableMinutes:payableMins}) : formatDurationText(payableMins),
     durationMins,
     durationText: formatDurationText(durationMins),
     amountValue,
@@ -103,7 +103,6 @@ export function detailsLayoverView(trip, opts = {}){
 /** §04 Included Entries — only the deduction types selected in settings. */
 export function includedEntriesView(entries = [], quantities = null, deduct = null){
   const flags = {
-    credit: !!deduct?.credit,
     flight: !!deduct?.flight,
     duty: !!deduct?.duty
   };
@@ -111,8 +110,7 @@ export function includedEntriesView(entries = [], quantities = null, deduct = nu
   return (entries || []).map(entry => {
     const row = byId.get(entry.id) || {};
     const deductions = [];
-    if(flags.credit && Number(row.creditMinutes) > 0) deductions.push({label: 'Credit Time', text: formatDurationText(row.creditMinutes)});
-    if(flags.flight && Number(row.flightMinutes) > 0) deductions.push({label: 'Flight Time', text: formatDurationText(row.flightMinutes)});
+    if(flags.flight && Number(row.flightMinutes) > 0) deductions.push({label: deduct.label, text: formatDurationText(row.flightMinutes)});
     if(flags.duty && Number(row.dutyMinutes) > 0) deductions.push({label: 'Duty Time', text: formatDurationText(row.dutyMinutes)});
     return {
       id: entry.id,
@@ -167,11 +165,14 @@ export function addLayoverProjectionView(quantities, payrollAmount, opts = {}){
   const rows = [
     {label: 'Total Duration', value: formatDurationText(quantities.totalDurationMinutes), money: ''}
   ];
+  if(quantities.tierResults){
+    quantities.tierResults.forEach((t,i)=>rows.push({label:'Tier '+(i+1)+(t.deduction?' − '+t.deduction+' '+formatDurationText(t.minutes):''),value:t.text,money:moneyText(t.amount,payrollAmount.currency)}));
+  }else{
   const deduct = quantities.deduct || {};
   if(deduct.duty) rows.push({label: 'Total Duty Sum', value: formatDurationText(quantities.dutySumMinutes), money: ''});
-  if(deduct.credit) rows.push({label: 'Total Credit Sum', value: formatDurationText(quantities.creditSumMinutes), money: ''});
-  if(deduct.flight) rows.push({label: 'Total Flight Sum', value: formatDurationText(quantities.flightSumMinutes), money: ''});
+  if(deduct.flight) rows.push({label: deduct.label, value: formatDurationText(quantities.flightSumMinutes), money: ''});
   rows.push({label: 'Total Payable Time', value: formatPayableText(quantities), money: ''});
+  }
   const amount = payrollAmount?.amount != null && Number(payrollAmount.amount) > 0
     ? moneyText(payrollAmount.amount, payrollAmount.currency || opts.currency)
     : '';

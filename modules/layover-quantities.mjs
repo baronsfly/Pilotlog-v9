@@ -14,14 +14,6 @@ function asUtcMs(value){
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-function clockMinutes(value){
-  const match = String(value || '').match(/^(\d{1,2}):(\d{2})$/);
-  if(!match) return null;
-  const h = Number(match[1]), m = Number(match[2]);
-  if(h > 23 || m > 59) return null;
-  return h * 60 + m;
-}
-
 function addUtcDays(isoDate, days){
   const [y, m, d] = isoDate.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
@@ -36,66 +28,6 @@ function localParts(ms, utcOffsetHours){
   const h = shifted.getUTCHours();
   const mi = shifted.getUTCMinutes();
   return {date: `${y}-${mo}-${d}`, hour: h, minute: mi, minutesOfDay: h * 60 + mi};
-}
-
-function overlapMinutes(a0, a1, b0, b1){
-  return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)) / 60000;
-}
-
-/** Call a Core clock/credit helper; on throw treat as missing (zero deduction). */
-function safeHelperCall(fn, activity, warnings, code){
-  if(typeof fn !== 'function') return undefined;
-  try{
-    return fn(activity);
-  }catch{
-    if(Array.isArray(warnings)) warnings.push(code || 'helperFailed');
-    return undefined;
-  }
-}
-
-/**
- * Included activity → deduction minutes for the layover window.
- * Core supplies activities; Layover only reads clocks / credit fields.
- * Helper throws never abort Save — zero that bucket and record a warning.
- */
-function activityDeductionMinutes(activity, startMs, endMs, deduct, helpers = {}){
-  const out = {credit: 0, flight: 0, duty: 0, warnings: []};
-  if(!activity) return out;
-  const entryStart = safeHelperCall(helpers.entryStartMs, activity, out.warnings, 'helperFailed');
-  const entryEnd = safeHelperCall(helpers.entryEndMs, activity, out.warnings, 'helperFailed');
-  const overlaps = Number.isFinite(entryStart) && Number.isFinite(entryEnd)
-    ? entryEnd > startMs && entryStart < endMs
-    : String(activity.date || '') >= String(helpers.startDate || '') && String(activity.date || '') <= String(helpers.endDate || '');
-  if(!overlaps) return out;
-
-  if(deduct.flight){
-    const hasFlightHelper = typeof helpers.isFlight === 'function';
-    const knownFlight = hasFlightHelper ? safeHelperCall(helpers.isFlight, activity, out.warnings, 'helperFailed') : undefined;
-    const countsAsFlight = hasFlightHelper ? knownFlight === true : true;
-    if(countsAsFlight){
-      const blockStart = safeHelperCall(helpers.blockStartMs, activity, out.warnings, 'helperFailed') ?? entryStart;
-      const blockEnd = safeHelperCall(helpers.blockEndMs, activity, out.warnings, 'helperFailed') ?? entryEnd;
-      if(Number.isFinite(blockStart) && Number.isFinite(blockEnd) && blockEnd > blockStart){
-        out.flight = Math.round(overlapMinutes(startMs, endMs, blockStart, blockEnd));
-      }
-      if(!(out.flight > 0) && Number(activity.airTime) > 0) out.flight = Math.round(Number(activity.airTime));
-    }
-  }
-  if(deduct.duty){
-    const dutyStart = safeHelperCall(helpers.dutyStartMs, activity, out.warnings, 'helperFailed') ?? entryStart;
-    const dutyEnd = safeHelperCall(helpers.dutyEndMs, activity, out.warnings, 'helperFailed') ?? entryEnd;
-    if(Number.isFinite(dutyStart) && Number.isFinite(dutyEnd) && dutyEnd > dutyStart){
-      out.duty = Math.round(overlapMinutes(startMs, endMs, dutyStart, dutyEnd));
-    }else if(Number(activity.totalDuty) > 0){
-      out.duty = Math.round(Number(activity.totalDuty));
-    }
-  }
-  if(deduct.credit){
-    const creditRaw = safeHelperCall(helpers.creditMinutes, activity, out.warnings, 'helperFailed');
-    const credit = Number(creditRaw ?? activity.credit ?? 0);
-    if(credit > 0) out.credit = Math.round(credit);
-  }
-  return out;
 }
 
 function countCalendarDays(startMs, endMs, utcOffsetHours){
@@ -144,35 +76,37 @@ export function computeLayoverQuantities({
   const cfg = normalizeLayoverSettings(settings);
   const warnings = [];
   const totalDurationMinutes = Math.round((endMs - startMs) / 60000);
-  const startDate = String(start || '').slice(0, 10);
-  const endDate = String(end || '').slice(0, 10);
-
-  const deductRows = (activities || []).map(activity => {
-    const parts = activityDeductionMinutes(activity, startMs, endMs, cfg.deduct, {
-      ...helpers,
-      startDate,
-      endDate
-    });
-    if(parts.warnings?.length) warnings.push(...parts.warnings);
-    return {
-      id: activity.id,
-      date: activity.date || '',
-      dutyType: activity.dutyType || '',
-      dep: activity.dep || '',
-      arr: activity.arr || '',
-      creditMinutes: parts.credit,
-      flightMinutes: parts.flight,
-      dutyMinutes: Math.max(0, Math.round(Number(activity.totalDuty) || 0))
-    };
+  const basis=cfg.deductionBasis;
+  const pending=cfg.enabled && cfg.paidBy==='hours' && basis==='choose';
+  if(pending)warnings.push('Choose a deduction in Layover Settings.');
+  const groups=new Map();
+  const included=(activities||[]).map(activity=>{
+    const {id,date,dutyType,dep,arr}=activity;
+    const row={id,date,dutyType,dep,arr,dutyMinutes:0,flightMinutes:0,deducted:0};
+    if(cfg.deduct.duty || (cfg.deduct.flight && (helpers.isFlight?.(activity) ?? (!dutyType || dutyType==='Flight')))){
+      const key=(cfg.deduct.duty && activity.dutyRootId)||id||activity;
+      const value=activity[basis];
+      const valid=value!=null && value!=='' && Number.isFinite(Number(value)) && Number(value)>=0;
+      const prior=groups.get(key);
+      // The root and last leg may share an ID with a zero placeholder on one leg.
+      if(!prior || (valid && !prior.minutes)) groups.set(key,{activity,row,minutes:valid?Number(value):null});
+    }
+    return row;
   });
-  const dutySum = deductRows.reduce((sum, row) => sum + (Number(row.dutyMinutes) || 0), 0);
-  const creditSum = deductRows.reduce((sum, row) => sum + (Number(row.creditMinutes) || 0), 0);
-  const flightSum = deductRows.reduce((sum, row) => sum + (Number(row.flightMinutes) || 0), 0);
-  const creditTotal = creditSum;
-  const selectedSum = (cfg.deduct.duty ? dutySum : 0) + (cfg.deduct.credit ? creditTotal : 0) + (cfg.deduct.flight ? flightSum : 0);
-  const merged = cfg.paidBy === 'hours' && cfg.enabled
-    ? {totalMinutes: selectedSum, dutySum, perActivity: deductRows.map(row => ({...row, deducted: (cfg.deduct.duty ? Number(row.dutyMinutes) || 0 : 0) + (cfg.deduct.credit ? Number(row.creditMinutes) || 0 : 0) + (cfg.deduct.flight ? Number(row.flightMinutes) || 0 : 0)}))}
-    : {totalMinutes: 0, dutySum, perActivity: deductRows.map(row => ({...row, deducted: 0}))};
+  let selectedSum=0;
+  for(const {activity,row,minutes} of groups.values()){
+    if(minutes===null){
+      warnings.push([row.date,row.dep,row.arr,cfg.deduct.label,'missing'].filter(Boolean).join(' '));
+      continue;
+    }
+    if(cfg.deduct.duty){
+      const from=helpers.dutyStartMs?.(activity), to=helpers.dutyEndMs?.(activity);
+      if((from!=null && from<startMs)||(to!=null && to>endMs))warnings.push('Duty outside layover window');
+      row.dutyMinutes=minutes;
+    }else row.flightMinutes=minutes;
+    row.deducted=minutes;
+    selectedSum+=minutes;
+  }
 
   let payableUnit = 'hours';
   let payableQuantity = 0;
@@ -194,12 +128,12 @@ export function computeLayoverQuantities({
     if(cfg.dayBasis === 'hours24'){
       payableQuantity = countHours24Blocks(totalDurationMinutes);
     }else{
-      payableQuantity = countCalendarDays(startMs, endMs, cfg.utcOffsetHours);
+      payableQuantity = countCalendarDays(startMs, endMs, 0);
     }
     totalPayableMinutes = Math.round(payableQuantity * 1440);
   }else if(cfg.paidBy === 'nights'){
     payableUnit = 'nights';
-    const night = countLocalMidnights(startMs, endMs, cfg.utcOffsetHours);
+    const night = countLocalMidnights(startMs, endMs, 0);
     payableQuantity = night.nights || 0;
     totalPayableMinutes = Math.round(payableQuantity * 1440);
   }
@@ -210,17 +144,16 @@ export function computeLayoverQuantities({
   const off = flags.off === true;
 
   // Time stays visible even when excluded from Payroll (§02 Not Received / Paid in Cash).
-  const sendPayableToPayroll = cfg.enabled && !notReceived && !paidInCash;
+  const sendPayableToPayroll = cfg.enabled && !pending && !notReceived && !paidInCash;
 
   return {
     engine: 'layover-lego',
     start,
     end,
     totalDurationMinutes,
-    deduct: {credit: cfg.deduct.credit, flight: cfg.deduct.flight, duty: cfg.deduct.duty},
-    dutySumMinutes: dutySum,
-    creditSumMinutes: creditTotal,
-    flightSumMinutes: flightSum,
+    deduct: cfg.deduct,
+    dutySumMinutes: cfg.deduct.duty?selectedSum:0,
+    flightSumMinutes: cfg.deduct.flight?selectedSum:0,
     deductedMinutes,
     totalPayableMinutes,
     payableUnit,
@@ -232,8 +165,7 @@ export function computeLayoverQuantities({
     off,
     offAllowanceEnabled: cfg.offAllowance.enabled,
     holidayAllowanceEnabled: cfg.holidayAllowance.enabled,
-    paidPerTripEnabled: cfg.paidPerTrip.enabled,
-    included: merged.perActivity,
+    included,
     warnings: [...new Set(warnings)],
     // 16.12 quantity field mirrors
     tripMinutes: totalDurationMinutes,
