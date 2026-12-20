@@ -642,6 +642,9 @@ button:active,.filebtn:active{transform:translateY(1px)}
 }
 .payroll-control-card .payroll-head{align-items:end}
 .payroll-breakdown-card{padding:6px;overflow:hidden}
+.pay-distance-warning{margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff4da;color:#774100}
+.pay-distance-warning summary{cursor:pointer;font-weight:600;line-height:1.5}
+.pay-distance-warning button{display:block;width:100%;margin-top:8px;text-align:left;white-space:normal}
 .pay-breakdown-row{
   display:grid;
   grid-template-columns:minmax(0,1fr) 86px minmax(145px,auto);
@@ -1602,3 +1605,11 @@ input.mobile-wake{background:transparent;border:0;color:inherit;text-align:cente
 #paySettingsForm .lay-tier .pay-fixed-row,#paySettingsForm .payroll-step>.lay-extras{grid-template-columns:repeat(2,minmax(0,1fr))}
 #paySettingsForm .lay-tier .pay-fixed-row+.pay-fixed-row{margin-top:8px}
 #paySettingsForm details[data-role] summary{padding:12px 0;font-weight:600}
+
+#flightForm #customFunctionEntry label{display:flex;align-items:center;gap:10px;min-height:44px;border-bottom:1px solid var(--entry-line);color:var(--entry-ink);font-weight:400}
+#flightForm #customFunctionActive{width:20px;height:20px;min-height:0;appearance:auto;accent-color:#138451;flex:none}
+#customFunctionLabel{overflow-wrap:anywhere}
+#flightForm #customFunctionDurationRow{display:grid;grid-template-columns:46% minmax(0,1fr)}
+#flightForm #customFunctionDuration{max-width:125px}
+#paySettingsForm .custom-pay-rule{padding:10px 0;border-bottom:1px solid var(--line)}
+#paySettingsForm .custom-pay-rule .pay-fixed-row{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}

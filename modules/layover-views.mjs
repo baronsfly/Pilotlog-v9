@@ -72,16 +72,29 @@ export function mainLayoverCard(trip, opts = {}){
   };
 }
 
+// Use the saved deduction only. Older trips can have minutes without a basis.
+function savedDeduction(minutes,label){
+  if(!positiveNumber(minutes))return null;
+  return {label:label||'Deduction',text:'−'+formatDurationText(minutes)};
+}
+
 /** §03 Details */
 export function detailsLayoverView(trip, opts = {}){
   const row = normalizeStoredTrip(trip) || {};
   const display = resolveLayoverDisplay(row, opts);
+  const saved=row.savedQuantities;
+  const basis=saved?.deduct;
+  const sum=basis?.duty?saved.dutySumMinutes:basis?.flight?saved.flightSumMinutes:null;
+  const deduction=row.tierResults?.length||(row.payableUnit&&row.payableUnit!=='hours')
+    ?null:savedDeduction(sum??saved?.deductedMinutes??row.duty,basis?.label||(basis?.duty?'Total Duty':''));
   return {
     id: row.id,
     name: opts.name || row.name || 'LAYOVER',
     start: row.start,
     end: row.end,
     totalDuration: display.durationText,
+    deduction,
+    tiers:(row.tierResults||[]).map(t=>({...t,savedDeduction:savedDeduction(t.minutes,t.deduction)})),
     totalPayableTime: display.payableText,
     amount: display.amountText,
     cashReceived: display.cashText,
@@ -93,18 +106,20 @@ export function detailsLayoverView(trip, opts = {}){
   };
 }
 
-/** §04 Included Entries — only the deduction types selected in settings. */
+/** §04 Included Entries — saved values only, never today's settings. */
 export function includedEntriesView(entries = [], quantities = null, deduct = null){
-  const flags = {
-    flight: !!deduct?.flight,
-    duty: !!deduct?.duty
-  };
+  const basis=quantities?.deduct??deduct;
   const byId = new Map((quantities?.included || []).map(row => [row.id, row]));
   return (entries || []).map(entry => {
-    const row = byId.get(entry.id) || {};
+    const row = byId.get(entry.id);
     const deductions = [];
-    if(flags.flight && Number(row.flightMinutes) > 0) deductions.push({label: deduct.label, text: formatDurationText(row.flightMinutes)});
-    if(flags.duty && Number(row.dutyMinutes) > 0) deductions.push({label: 'Duty Time', text: formatDurationText(row.dutyMinutes)});
+    if(row){
+      const minutes=row.deducted??(basis?.flight?row.flightMinutes:basis?.duty?row.dutyMinutes:
+        positiveNumber(row.dutyMinutes)||row.flightMinutes);
+      const label=basis?.label||(basis?.duty||positiveNumber(row.dutyMinutes)?'Total Duty':'Deduction');
+      const item=savedDeduction(minutes,label);
+      if(item)deductions.push(quantities.tierResults?.length?{...item,label:'Tier 1 · '+item.label}:item);
+    }
     return {
       id: entry.id,
       date: entry.date || '',
