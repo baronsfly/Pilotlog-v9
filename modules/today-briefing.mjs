@@ -1,3 +1,4 @@
+import {reportDate,zuluDate} from './duty-sessions.mjs';
 /**
  * Phone Today briefing. Read-only projection from roster + settings.
  * Does not write Core.
@@ -131,12 +132,14 @@ export function groupsOnBriefingDate(source,date,zone){
     const root=first.dutyRootId||(first.dutyControl?first.id:'');
     const key=root?'root:'+root:first.screenshotDutyStart?'shot:'+first.screenshotDutyStart:
       first.aerolineBlockId?'block:'+first.aerolineBlockId:null;
-    let start=zuluEpoch(group.date,group.start);
-    const departure=zuluEpoch(first.date||group.date,first.std||first.schedOut);
-    // Reporting before a departure just after UTC midnight.
-    if(start!=null && departure!=null && start>departure && !first.screenshotDutyStart)start-=86400000;
+    const departure=first.screenshotDutyStart?null:zuluDate(first.date||group.date,first.std||first.schedOut);
+    let start=reportDate(group.date,group.start,departure)?.getTime()??null;
     const control=Date.parse(first.dutyControl?.start);
-    if(Number.isFinite(control))start=control;
+    if(Number.isFinite(control)){
+      if(key)starts.set(key,control);
+      if(first.id===root||group.entryId===root)start=control;
+      return {group,key,start};
+    }
     if(key && start!=null && (!starts.has(key)||start<starts.get(key)))starts.set(key,start);
     return {group,key,start};
   });

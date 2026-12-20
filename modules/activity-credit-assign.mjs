@@ -425,8 +425,8 @@ export function nightDutyFacts(flights,night,deps){
 }
 
 // Stable method IDs also identify the independent monthly accumulators.
-const tierIds={time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
-const methodNames={time:'Flight',duty:'Duty',air:'Air Time',distance:'Distance',sector:'Sector'};
+const tierIds={posTime:'variable.posTime',posFixed:'variable.posFixed',posDistance:'variable.posDistance',time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
+const methodNames={posTime:'Positioning',time:'Flight',duty:'Duty',air:'Air Time',distance:'Distance',sector:'Sector'};
 const timeFields={scheduledBlock:'schedBlock',actualBlock:'block',airTime:'airTime',duration:'totalDuty',totalDuty:'totalDuty',percentage:'totalDuty',scheduled:'schedBlock',actual:'simulatorTime',fixed:'fixed'};
 const sourceClocks={schedBlock:['schedOut','schedIn'],block:['out','in'],airTime:['off','on'],totalDuty:['onDuty','offDuty']};
 function readNumber(value){
@@ -440,11 +440,29 @@ export function contributionValue(row,item){
   return readNumber(row[item.source]);
 }
 export function primaryMinutes(row){
-  const time=row?.payContributions?.find(x=>x.method==='time');
+  const time=row?.payContributions?.find(x=>x.method==='time'||x.method==='posTime');
   return time?contributionValue(row,time):readNumber(row?.credit);
 }
+export function briefingCredits(groups){
+  const unique=new Map();
+  for(const group of groups){
+    const entries=group.kind==='flight'?(group.items||[]):group.entryId?[group]:[];
+    for(const entry of entries){
+      const id=entry?.id||entry?.entryId;
+      if(id)unique.set(id,entry);
+    }
+  }
+  let creditMinutes=0,creditAvailable=false;
+  for(const entry of unique.values()){
+    const minutes=primaryMinutes(entry);
+    if(minutes==null)continue;
+    creditAvailable=true;
+    creditMinutes+=minutes;
+  }
+  return {creditMinutes,creditAvailable};
+}
 export function creditLabels(row){
-  return (row.payContributions||[]).filter(c=>c.minutes!=null).map(c=>({
+  return (row.payContributions||[]).filter(c=>tierIds[c.method]===c.tierId&&c.minutes!=null).map(c=>({
     label:'Credit · '+(c.method==='time'&&row.dutyType!=='Flight'?row.dutyType:methodNames[c.method]),minutes:c.minutes
   }));
 }
@@ -469,9 +487,35 @@ function timeContribution(method,rule){
   if(rule.rounding&&basis!=='fixed')item.rounding={rounding:true,minutes:Number(rule.minutes),direction:rule.direction};
   return item;
 }
+function positioningMethods(pay){
+  const {posTime:time,posDistance:distance,posFixed:fixed}=pay.variable;
+  const items=[];
+  if(fixed.enabled)items.push({method:'posFixed',tierId:tierIds.posFixed,source:'sector',unit:'sector'});
+  if(time.enabled){
+    const item=timeContribution(time.target==='flight'?'time':'posTime',time);
+    if(item)items.push(item);
+  }
+  if(distance.enabled){
+    const flight=distance.target==='flight',method=flight?'distance':'posDistance';
+    items.push({method,tierId:tierIds[method],source:'distanceNm',unit:'NM',
+      basis:flight?pay.variable.distance.basis:distance.basis});
+  }
+  return items;
+}
+
+export function positioningFields(entry,pay){
+  const items=entry?.dutyType==='Positioning'&&Array.isArray(entry.payContributions)
+    ?entry.payContributions:positioningMethods(pay);
+  const distance=items.find(item=>item.source==='distanceNm');
+  return {block:items.some(item=>item.source==='block'),airTime:items.some(item=>item.source==='airTime'),
+    distance,unit:distance?.method==='posDistance'?pay.variable.posDistance.unit:pay.distanceUnit};
+}
+
 function methodsFor(row,settings,deps){
   const pay=deps.pay,variable=pay.variable,flight=row.dutyType==='Flight';
   const items=[];
+  if(variable.duty?.enabled)items.push(timeContribution('duty',{...variable.duty,basis:'duration'}));
+  if(row.dutyType==='Positioning'&&variable.posTime)return [...positioningMethods(pay),...items];
   const primary=primaryRule(row,settings,deps);
   if(pay.paymentTiers.enabled||variable.time.enabled){
     const t=timeContribution('time',primary);
@@ -483,12 +527,8 @@ function methodsFor(row,settings,deps){
       items.push(t);
     }
   }
-  for(const key of ['duty','air']){
-    const box=variable[key];
-    if(!box?.enabled||key==='air'&&!flight)continue;
-    items.push(timeContribution(key,{...box,basis:key==='air'?'airTime':'duration'}));
-  }
-  if(flight||row.dutyType==='Positioning'){
+  if(flight&&variable.air?.enabled)items.push(timeContribution('air',{...variable.air,basis:'airTime'}));
+  if(flight){
     if(variable.distance.enabled)items.push({method:'distance',tierId:tierIds.distance,source:'distanceNm',unit:'NM',basis:variable.distance.basis});
     if(variable.sector.enabled)items.push({method:'sector',tierId:tierIds.sector,source:'sector',unit:'sector'});
   }
@@ -509,16 +549,22 @@ export function bindContributions(input,previous,settings,deps){
     items=[...time,...saved.filter(x=>x.method!=='time')];
   }
   const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
-  if(manual)items=items.filter(x=>x.method!=='time');
+  if(manual)items=items.filter(x=>x.method!=='time'&&x.method!=='posTime');
 
   const result=[];
   for(const original of items){
+    if(!tierIds[original.method]||tierIds[original.method]!==original.tierId)continue;
     const item={...original},field=item.source;
-    if(item.method==='distance'){
+    if(item.source==='distanceNm'){
       const moved=previous&&(previous.dep!==row.dep||previous.arr!==row.arr);
-      const auto=previous?.fieldSources?.distanceNm==='calculated';
+      const auto=previous?.fieldSources?.distanceNm==='calculated'&&!row.manualFields?.distanceNm;
       if(!moved&&row.distanceNm==null&&previous?.distanceNm!=null&&input.fieldSources?.distanceNm!=='manual')row.distanceNm=previous.distanceNm;
-      if(auto&&!moved&&row.distanceNm===previous.distanceNm)row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
+      if(auto&&!moved&&(row.distanceNm===previous.distanceNm||row.distanceNm==null||row.distanceNm==='')){
+        row.distanceNm=previous.distanceNm;
+        row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
+        result.push(item);
+        continue;
+      }
       if(row.distanceNm==null||row.distanceNm===''||(auto&&moved&&row.distanceNm===previous.distanceNm)){
         row.distanceNm=deps.resolveNm(row,item.basis);
         row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
@@ -532,7 +578,7 @@ export function bindContributions(input,previous,settings,deps){
         !row.manualFields?.[field]&&!row.timeOverrides?.[field]){
         row[field]=deps.timeSpanMins(row[pair[0]],row[pair[1]]);
       }
-      if(field==='totalDuty'&&row.totalDuty==null&&!row.dutyRootId&&row.onDuty&&row.offDuty&&!row.manualDutyMode){
+      if(item.method!=='duty'&&field==='totalDuty'&&row.totalDuty==null&&!row.dutyRootId&&row.onDuty&&row.offDuty&&!row.manualDutyMode){
         row.totalDuty=deps.timeSpanMins(row.onDuty,row.offDuty);
       }
       const value=field==='fixed'?item.minutes:readNumber(row[field]);
@@ -561,23 +607,38 @@ export function bindContributions(input,previous,settings,deps){
   return row;
 }
 
-export function monthlyContributions(rows){
-  const totals={duty:0,air:0,distance:0,sector:0,distanceMissing:false,methods:[],items:[]};
+// Only the closing entry supplies payable duty. Do not infer it from clocks or sessions.
+function closingDuty(row,enabled){
+  const control=row.dutyControl;
+  if(control&&(control.state!=='CLOSED'||(control.endEntryId||control.memberIds?.at(-1))!==row.id))return null;
+  if(ABSENCE.has(row.dutyType)||!(readNumber(row.totalDuty)>0))return null;
+  const saved=row.payContributions?.find(c=>c.method==='duty'&&c.tierId===tierIds.duty);
+  if(!saved&&!enabled)return null;
+  const value=saved?contributionValue(row,saved):readNumber(row.totalDuty);
+  if(value==null)return null;
+  return {id:row.id,method:'duty',tierId:tierIds.duty,value,unit:'min'};
+}
+export function monthlyContributions(rows,dutyEnabled=false){
+  const totals={posTime:0,posFixed:0,posDistance:0,posDistanceMissing:false,duty:0,air:0,distance:0,sector:0,distanceMissing:false,methods:[],items:[]};
   const seen=new Set(),duties=new Set(),methods=new Set();
   for(const row of rows){
+    const duty=closingDuty(row,dutyEnabled);
+    const dutyId=row.dutyControl?.id||row.dutyRootId||row.id;
+    if(duty&&!duties.has(dutyId)){
+      duties.add(dutyId);
+      methods.add('duty');
+      totals.duty+=duty.value;
+      totals.items.push(duty);
+    }
     for(const item of row.payContributions||[]){
       const {method,tierId}=item;
-      if(tierIds[method]!==tierId||seen.has(row.id+'|'+method))continue;
+      if(method==='duty'||!tierIds[method]||tierIds[method]!==tierId||seen.has(row.id+'|'+method))continue;
       const value=contributionValue(row,item);
       methods.add(method);
       if(value==null){
         if(method==='distance')totals.distanceMissing=true;
+        if(method==='posDistance')totals.posDistanceMissing=true;
         continue;
-      }
-      if(method==='duty'){
-        const id=row.dutyRootId||row.id;
-        if(value<=0||duties.has(id))continue;
-        duties.add(id);
       }
       seen.add(row.id+'|'+method);
       totals.items.push({id:row.id,method,tierId,value,unit:item.unit});

@@ -1,3 +1,4 @@
+import {layoverPayment} from './layover-settings.mjs';
 /**
  * Layover LEGO public contracts (§07).
  * Layover ↔ Payroll (amounts), Persistence/Sync (trips key), Core (included activities).
@@ -30,8 +31,8 @@ export function toPayrollLayoverInput(trip, quantities){
     totalPayableMinutes: payable,
     payableUnit: q?.payableUnit || 'hours',
     payableQuantity: Number(q?.payableQuantity ?? (payable / 60)) || 0,
-    sendPayableToPayroll: q ? q.sendPayableToPayroll === true : !(row.notReceived || row.paidInCash || row.payslipInclusion === 'outside' || row.paidOutsidePayslip),
-    notReceived: !!(q?.notReceived ?? row.notReceived),
+    sendPayableToPayroll: q ? q.sendPayableToPayroll === true : !layoverPayment(row).paidOutsidePayslip,
+    paymentMethod: q?.paymentMethod??layoverPayment(row).paymentMethod,
     paidInCash: !!(q?.paidInCash ?? row.paidInCash),
     holiday: !!(q?.holiday ?? row.holiday),
     off: !!(q?.off ?? row.off),
@@ -52,6 +53,7 @@ export function toPersistedTripRecord({
   start,
   end,
   remarks = '',
+  homeAirport = '',layoverAirport = '',
   cashAmount = 0,
   cashCurrency = '',
   allowance = null,
@@ -61,8 +63,8 @@ export function toPersistedTripRecord({
 } = {}){
   const prior = normalizeStoredTrip(existing || {});
   const q = quantities;
-  const payslipOutside = !!(q?.notReceived || q?.paidInCash);
-  const payslipInclusion = payslipOutside ? 'outside' : 'included';
+  const payment=layoverPayment({...q,cashAmount,cashCurrency});
+  delete prior.notReceived;
   const storedAllowance = allowance == null
     ? (Number(prior?.allowance) > 0 ? Number(prior.allowance) : 0)
     : (Number(allowance) || 0);
@@ -72,6 +74,9 @@ export function toPersistedTripRecord({
 
   const record=stamp({
     ...prior,
+    homeAirport,layoverAirport,
+    savedQuantities:q?{deduct:q.deduct,dutySumMinutes:q.dutySumMinutes,flightSumMinutes:q.flightSumMinutes,
+      included:q.included,warnings:q.warnings,zone:q.zone}:null,
     id,
     base: String(base || prior?.base || '').toUpperCase(),
     name: String(name ?? prior?.name ?? '').toUpperCase(),
@@ -84,14 +89,9 @@ export function toPersistedTripRecord({
     tierResults:q?.tierResults, allowanceTax:q?.allowanceTax??0,
     allowance: storedAllowance,
     allowanceCurrency: storedCurrency,
-    payslipInclusion,
-    paidOutsidePayslip: payslipInclusion === 'outside',
-    notReceived: !!q?.notReceived,
-    paidInCash: !!q?.paidInCash,
+    ...payment,
     holiday: !!q?.holiday,
     off: !!q?.off,
-    cashAmount: Number(cashAmount) || 0,
-    cashCurrency: Number(cashAmount) > 0 ? String(cashCurrency || '').toUpperCase() : '',
     remarks: String(remarks || '').trim()
   });
   if(!existing){

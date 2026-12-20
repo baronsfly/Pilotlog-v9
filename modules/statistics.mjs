@@ -1,4 +1,5 @@
 export function createStatistics({
+  activityIncludedInResults,canonicalDutyType,totalDutyRowsForTotals,totalDutyMinsForRows,nextTimeKeys,numericTime,
   activityRule,isA320Entry,buildAircraftTypeBreakdown,sum,totalFlightMins,timeGroupFinalValue,
   picMins,sicMins,flightInstrMins,simInstrMins,startOfDays,dateOnly,normalizedApproaches,
   today,isoDateLocal,dutyActivityRows,rosterGroups,rosterGroupsByDate,rosterMonthAvailable,
@@ -16,8 +17,25 @@ export function createStatistics({
       rightSeat:sum(flying,f=>f.rhs===true?totalFlightMins(f):0)
     };
   }
-  function buildTotalsProjection(entries,now=new Date()){
-    const all=entries||[],model=buildTotalsModel(all,now),flying=model.flying,y=now.getUTCFullYear(),m=now.getUTCMonth();
+  function annualLeaveByYear(rows,cutoff){
+    const dates=new Set((rows||[]).filter(r=>canonicalDutyType(r.dutyType)==='Annual Leave'&&!r.rosterHidden&&/^\d{4}-\d{2}-\d{2}$/.test(r.date||'')&&r.date<cutoff).map(r=>r.date));
+    const totals=new Map();
+    for(const date of dates){const year=date.slice(0,4);totals.set(year,(totals.get(year)||0)+1)}
+    return [...totals].sort((a,b)=>b[0].localeCompare(a[0]));
+  }
+  function buildTotalsProjection(entries,now=new Date(),selected=[]){
+    // Leave and explicit duties need the complete rows, including planned duty members.
+    const rows=entries||[],all=rows.filter(activityIncludedInResults);
+    const annualLeave=annualLeaveByYear(rows,isoDateLocal(now));
+    const timeGroups={};
+    for(const {key} of selected){
+      if(key==='totalDuty')timeGroups[key]=totalDutyMinsForRows(totalDutyRowsForTotals(rows));
+      else if(nextTimeKeys.includes(key))timeGroups[key]=sum(all,f=>numericTime(f[key])??0);
+      else timeGroups[key]=sum(all,f=>timeGroupFinalValue(f,key,all));
+    }
+    const totalInstrument=sum(all,f=>timeGroupFinalValue(f,'totalInstrument'));
+    const fuelBurnedKg=sum(all,f=>Number(f.fuelBurned)||0);
+    const model=buildTotalsModel(all,now),flying=model.flying,y=now.getUTCFullYear(),m=now.getUTCMonth();
     const rolling=n=>{const start=startOfDays(n,now);return sum(flying,f=>{const d=dateOnly(f.date);return d>=start&&d<=now?totalFlightMins(f):0})};
     const sixMonthsAgo=new Date(now);sixMonthsAgo.setUTCMonth(sixMonthsAgo.getUTCMonth()-6);sixMonthsAgo.setUTCHours(0,0,0,0);
     const periods=[
@@ -32,7 +50,7 @@ export function createStatistics({
     all.forEach(f=>normalizedApproaches(f).forEach(a=>approaches[a.type]=(Number(approaches[a.type])||0)+a.quantity));
     const recorded=Object.keys(approaches),approachTypes=[...standardApproachTypes.filter(x=>recorded.includes(x)),...recorded.filter(x=>!standardApproachTypes.includes(x)).sort()];
     const approachCount=Object.values(approaches).reduce((n,v)=>n+(Number(v)||0),0),dayTakeoffs=sum(all,f=>Number(f.dayTakeoffs)||0),nightTakeoffs=sum(all,f=>Number(f.nightTakeoffs)||0),dayLandings=sum(all,f=>Number(f.dayLandings)||0),nightLandings=sum(all,f=>Number(f.nightLandings)||0);
-    return{...model,periods,approachTypes,approaches,approachCount,dayTakeoffs,nightTakeoffs,dayLandings,nightLandings};
+    return{...model,annualLeave,timeGroups,totalInstrument,fuelBurnedKg,periods,approachTypes,approaches,approachCount,dayTakeoffs,nightTakeoffs,dayLandings,nightLandings};
   }
   function calculateDashboardDutyRows(startOffset,count){
     const todayDate=today(),duties=dutyActivityRows(),groups=rosterGroups(),groupsByDate=rosterGroupsByDate(groups);

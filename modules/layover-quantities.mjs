@@ -3,7 +3,7 @@
  * Times and countable units only — never money, FX, or tax.
  */
 
-import {normalizeLayoverSettings} from './layover-settings.mjs';
+import {normalizeLayoverSettings,layoverPayment,layoverClockMinutes,layoverWindowError} from './layover-settings.mjs';
 
 function asUtcMs(value){
   if(value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : NaN;
@@ -14,47 +14,50 @@ function asUtcMs(value){
   return Number.isFinite(ms) ? ms : NaN;
 }
 
-function addUtcDays(isoDate, days){
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + days));
-  return dt.toISOString().slice(0, 10);
-}
-
-function localParts(ms, utcOffsetHours){
-  const shifted = new Date(ms + utcOffsetHours * 3600000);
-  const y = shifted.getUTCFullYear();
-  const mo = String(shifted.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(shifted.getUTCDate()).padStart(2, '0');
-  const h = shifted.getUTCHours();
-  const mi = shifted.getUTCMinutes();
-  return {date: `${y}-${mo}-${d}`, hour: h, minute: mi, minutesOfDay: h * 60 + mi};
-}
-
-function countCalendarDays(startMs, endMs, utcOffsetHours){
-  if(!(endMs > startMs)) return 0;
-  const first = localParts(startMs, utcOffsetHours).date;
-  // Inclusive local start/end dates; end exactly on midnight belongs to previous local day.
-  const last = localParts(endMs - 1, utcOffsetHours).date;
-  let n = 0;
-  for(let date = first; date <= last; date = addUtcDays(date, 1)) n += 1;
-  return n;
-}
-
-function countHours24Blocks(totalMinutes){
-  return Math.max(0, Math.floor(Math.max(0, totalMinutes) / 1440));
-}
-
-function countLocalMidnights(startMs, endMs, utcOffsetHours){
-  if(!(endMs > startMs)) return {nights: 0};
-  const startDate = localParts(startMs, utcOffsetHours).date;
-  const endDate = localParts(endMs, utcOffsetHours).date;
-  let nights = 0;
-  for(let date = addUtcDays(startDate, 1); date <= endDate; date = addUtcDays(date, 1)){
-    const [y, m, d] = date.split('-').map(Number);
-    const midnightMs = Date.UTC(y, m - 1, d, 0, 0) - utcOffsetHours * 3600000;
-    if(midnightMs > startMs && midnightMs <= endMs) nights += 1;
+// Map each constant-offset part of the trip onto the local calendar.
+// Keep elapsed overlap keyed by the date on which the window starts.
+function calendarQuantity(start,end,cfg,zone){
+  if(cfg.paidBy==='days'&&cfg.dayBasis==='hours24'){
+    const days=(end-start)/86400000;
+    return cfg.dayRounding==='proportional'?days:cfg.dayRounding==='up'?Math.ceil(days):Math.floor(days);
   }
-  return {nights};
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',
+    day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  function offset(ms){
+    const v=Object.fromEntries(fmt.formatToParts(ms).map(p=>[p.type,p.value]));
+    return Date.UTC(+v.year,+v.month-1,+v.day,+v.hour,+v.minute,+v.second)-Math.floor(ms/1000)*1000;
+  }
+  const day=86400000,overlaps=new Map();
+  const from=layoverClockMinutes(cfg.nightFrom),to=layoverClockMinutes(cfg.nightTo);
+  const windowed=cfg.paidBy==='nights'&&from!=null&&to!=null;
+  const length=windowed?((to-from+1440)%1440)*60000:day;
+  function accumulate(a,b){
+    if(cfg.paidBy==='nights'&&!windowed){
+      for(let t=(Math.floor(a/day)+1)*day;t<=b;t+=day)overlaps.set(t,1);
+      return;
+    }
+    const shift=windowed?from*60000:0;
+    for(let t=Math.floor((a-shift)/day)*day+shift;t<b;t+=day){
+      const ms=Math.min(b,t+length)-Math.max(a,t);
+      if(ms>0)overlaps.set(t,(overlaps.get(t)||0)+ms);
+    }
+  }
+  for(let a=start;a<end;){
+    const delta=offset(a);
+    let b=Math.min(a+day,end);
+    if(offset(b-1)!==delta){
+      let lo=a,hi=b-1;
+      while(hi-lo>1){
+        const mid=Math.floor((lo+hi)/2);
+        if(offset(mid)===delta)lo=mid;else hi=mid;
+      }
+      b=hi;
+    }
+    accumulate(a+delta,b+delta);
+    a=b;
+  }
+  const minimum=windowed?layoverClockMinutes(cfg.minOverlap)*60000:0;
+  return [...overlaps.values()].filter(ms=>ms>=minimum).length;
 }
 
 /**
@@ -113,6 +116,7 @@ export function computeLayoverQuantities({
   let totalPayableMinutes = totalDurationMinutes;
   let deductedMinutes = 0;
 
+  let paymentError='',zone='UTC';
   if(cfg.paidBy === 'hours'){
     deductedMinutes = selectedSum;
     totalPayableMinutes = Math.max(0, totalDurationMinutes - deductedMinutes);
@@ -123,28 +127,28 @@ export function computeLayoverQuantities({
     payableUnit = 'hours';
     payableQuantity = totalDurationMinutes / 60;
     totalPayableMinutes = totalDurationMinutes;
-  }else if(cfg.paidBy === 'days'){
-    payableUnit = 'days';
-    if(cfg.dayBasis === 'hours24'){
-      payableQuantity = countHours24Blocks(totalDurationMinutes);
-    }else{
-      payableQuantity = countCalendarDays(startMs, endMs, 0);
+  }else{
+    payableUnit=cfg.paidBy;
+    paymentError=layoverWindowError(cfg);
+    if(cfg.timeReference!=='utc'&&!(cfg.paidBy==='days'&&cfg.dayBasis==='hours24')){
+      const home=cfg.timeReference==='home';
+      const code=home?flags.homeAirport:flags.layoverAirport;
+      zone=code&&helpers.zoneForAirport?.(code);
+      if(!zone)paymentError=home?'Select a valid home base airport.':'Enter a valid layover airport.';
     }
-    totalPayableMinutes = Math.round(payableQuantity * 1440);
-  }else if(cfg.paidBy === 'nights'){
-    payableUnit = 'nights';
-    const night = countLocalMidnights(startMs, endMs, 0);
-    payableQuantity = night.nights || 0;
-    totalPayableMinutes = Math.round(payableQuantity * 1440);
+    if(!paymentError){
+      try{payableQuantity=calendarQuantity(startMs,endMs,cfg,zone)}
+      catch{paymentError='Airport time zone unavailable.'}
+    }
+    if(paymentError)warnings.push(paymentError);
+    totalPayableMinutes=Math.round(payableQuantity*1440);
   }
 
-  const notReceived = cfg.enableNotReceived && flags.notReceived === true;
-  const paidInCash = cfg.enablePaidInCash && flags.paidInCash === true;
+  const payment=layoverPayment(flags);
   const holiday = flags.holiday === true;
   const off = flags.off === true;
 
-  // Time stays visible even when excluded from Payroll (§02 Not Received / Paid in Cash).
-  const sendPayableToPayroll = cfg.enabled && !pending && !notReceived && !paidInCash;
+  const sendPayableToPayroll=cfg.enabled&&!pending&&!payment.paidOutsidePayslip;
 
   return {
     engine: 'layover-lego',
@@ -158,9 +162,8 @@ export function computeLayoverQuantities({
     totalPayableMinutes,
     payableUnit,
     payableQuantity,
-    sendPayableToPayroll,
-    notReceived,
-    paidInCash,
+    sendPayableToPayroll,zone,paymentError,
+    ...payment,
     holiday,
     off,
     offAllowanceEnabled: cfg.offAllowance.enabled,
@@ -178,11 +181,11 @@ export function formatPayableText(quantities){
   if(!quantities) return '';
   if(quantities.payableUnit === 'days'){
     const n = quantities.payableQuantity;
-    return `${n} ${n === 1 ? 'Day' : 'Days'}`;
+    return `${Number(Number(n).toFixed(4))} ${n === 1 ? 'Day' : 'Days'}`;
   }
   if(quantities.payableUnit === 'nights'){
     const n = quantities.payableQuantity;
-    return `${n} ${n === 1 ? 'Night' : 'Nights'}`;
+    return `${Number(Number(n).toFixed(4))} ${n === 1 ? 'Night' : 'Nights'}`;
   }
   const mins = Math.max(0, Math.round(Number(quantities.totalPayableMinutes) || 0));
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`;

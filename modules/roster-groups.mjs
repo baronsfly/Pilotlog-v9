@@ -97,9 +97,9 @@ export function createRosterGroups({
     const rs=rosterFlightRows(rows).sort((a,b)=>entryChrono(a).localeCompare(entryChrono(b)));
     const ds=dutyActivityRows(rows),by={},groups=[];
     // AeroLINE crewScheduleBlockId is the strongest duty-group signal. Fall back to date when absent.
-    rs.forEach(r=>{const key=r.screenshotDutyStart?`screenshot:${r.screenshotDutyStart}`:r.aerolineBlockId?`${r.date}|${r.aerolineBlockId}`:r.date;(by[key]||(by[key]=[])).push(r)});
+    rs.forEach(r=>{const key=r.dutyRootId?`duty:${r.dutyRootId}`:r.screenshotDutyStart?`screenshot:${r.screenshotDutyStart}`:r.aerolineBlockId?`${r.date}|${r.aerolineBlockId}`:r.date;(by[key]||(by[key]=[])).push(r)});
     Object.entries(by).forEach(([,rawItems])=>{
-      const date=rawItems[0]?.screenshotDutyStart?.slice(0,10)||rawItems[0]?.date||'';
+      const date=rawItems[0].dutyRootId?rawItems[0].date:rawItems[0]?.screenshotDutyStart?.slice(0,10)||rawItems[0]?.date||'';
       const items=dedupeRosterItems(rawItems);
       items.sort((a,b)=>entryChrono(a).localeCompare(entryChrono(b)));
       if(!items.length)return;

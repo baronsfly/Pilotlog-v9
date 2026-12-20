@@ -27,7 +27,7 @@
         <p id="appTagline">PilotLog — your personal LogBook</p>
       </div>
     </div>
-    <span class="version-badge">19.00 · 0034</span>
+    <span class="version-badge">19.00 · 0044</span>
   </div>
 </header>
 <div id="nexaBoot" role="status" aria-live="polite" aria-label="Loading NexA">
@@ -176,9 +176,16 @@
     <div><label>End Date / Time</label><input id="tripEnd" type="datetime-local" required></div>
     <div class="full small" id="tripPayModeHint"></div>
     <div class="full" id="tripProjection"></div>
-    <div class="full hidden" id="tripPayslipInclusionWrap"><label>Payslip treatment</label><select id="tripPayslipInclusion"><option value="included" selected>Included in payslip</option><option value="outside">Not included in payslip</option></select></div>
-    <div id="tripNotReceivedWrap" class="hidden"><label class="check-option"><input id="tripNotReceived" type="checkbox"> Not Received</label></div>
-    <div id="tripPaidInCashWrap" class="hidden"><label class="check-option"><input id="tripPaidInCash" type="checkbox"> Paid in Cash</label></div>
+    <div class="full"><label for="tripPaymentMethod">Payment Method</label>
+      <select id="tripPaymentMethod" required>
+        <option value="" disabled hidden>Choose payment method</option>
+        <option value="payroll" selected>Payroll</option>
+        <option value="cash">Cash</option>
+        <option value="both">Payroll + Cash</option>
+      </select>
+    </div>
+    <div id="tripHomeAirportWrap" class="hidden"><label for="tripHomeAirport">Home Base</label><input id="tripHomeAirport" data-upper maxlength="4" placeholder="IATA / ICAO"></div>
+    <div id="tripAirportWrap" class="hidden"><label for="tripAirport">Layover Airport</label><input id="tripAirport" data-upper maxlength="4" placeholder="IATA / ICAO"></div>
     <div id="tripHolidayWrap" class="hidden"><label class="check-option"><input id="tripHoliday" type="checkbox"> Holiday</label></div>
     <div id="tripOffWrap" class="hidden"><label class="check-option"><input id="tripOff" type="checkbox"> OFF</label></div>
     <div id="tripCashAmountWrap"><label>Cash Amount</label><input id="tripCashAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
@@ -567,13 +574,6 @@
           <label>Rounding Direction<select id="chFlightDirection"><option value="">Choose direction</option><option value="up">Round up to the next</option><option value="down">Round down to the previous</option></select></label>
           <label>Rounding Minutes<input id="chFlightMinutes" type="number" min="1" step="1" inputmode="numeric"></label>
         </div>
-      </div>
-      <div id="chPositioning"><b>Positioning</b>
-        <label>Calculation Basis<select id="chPositionBasis"><option value="">Choose basis</option><option value="scheduledBlock">Scheduled Time</option><option value="actualBlock">Block Time</option><option value="airTime">Air Time</option><option value="fixed">Fixed Credit</option></select></label>
-        <label class="check-option"><input id="chPositionRounding" type="checkbox"> Rounding</label>
-        <label>Direction<select id="chPositionDirection"><option value="">Choose direction</option><option value="up">Round up to the next</option><option value="down">Round down to the previous</option></select></label>
-        <label>Minutes<input id="chPositionMinutes" type="number" min="1" step="1" inputmode="numeric"></label>
-        <label>Credit per sector (HH:MM)<input id="chPositionFixed" placeholder="0:00"></label>
       </div>
       <div id="chActivityPark">
         <div id="chStandbyHome"></div>
@@ -2090,7 +2090,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <dialog id="distanceOverrideDialog" aria-labelledby="distanceOverrideTitle">
   <h3 id="distanceOverrideTitle">Save this distance</h3>
   <p id="distanceOverrideText"></p>
-  <label>Nautical miles<input id="distanceOverrideNm" type="number" min="0" step="0.1"></label>
+  <label><span id="distanceOverrideUnit">Nautical miles</span><input id="distanceOverrideNm" type="number" min="0" step="0.1"></label>
   <div class="actions">
     <button class="secondary" type="button" id="distanceOverrideFlight">This flight</button>
     <button class="secondary" type="button" id="distanceOverrideRoute">Future same route</button>

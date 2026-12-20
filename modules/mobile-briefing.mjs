@@ -1,4 +1,5 @@
-import {primaryMinutes} from './activity-credit-assign.mjs';
+import {groupDutyEnd,briefingDutyMinutes} from './duty-sessions.mjs';
+import {briefingCredits} from './activity-credit-assign.mjs';
 // Native presentation and OS scheduling only. No Core writes or duty calculations.
 import {buildTodayBriefing,briefingCalendarDate,groupsOnBriefingDate} from './today-briefing.mjs';
 import {uuidFromSeed} from './roster-alarm-plan.mjs';
@@ -7,24 +8,6 @@ export function systemClock(epoch){
   return epoch==null||!Number.isFinite(epoch)?'':new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(epoch);
 }
 function stamp(date,time){return /^\d{4}-\d{2}-\d{2}$/.test(date||'')&&/^\d{2}:\d{2}$/.test(time||'')?Date.parse(`${date}T${time}:00Z`):null}
-function groupEndEpoch(group){
-  const item=group?.items?.at(-1);
-  let end=stamp(item?.date||group?.date,group?.end);
-  const start=stamp(item?.date||group?.date,item?.std||group?.start);
-  // Convert the existing UTC end clock across midnight; no duration is calculated.
-  if(end!=null&&start!=null&&end<start)end+=86400000;
-  return end;
-}
-function storedMinutes(value){
-  if(typeof value==='number'&&Number.isFinite(value))return value;
-  if(typeof value==='string'&&/^\d{1,3}:\d{2}$/.test(value)){const [h,m]=value.split(':').map(Number);return h*60+m}
-  return null;
-}
-function clockDistance(start,end){
-  if(!/^\d{2}:\d{2}$/.test(start||'')||!/^\d{2}:\d{2}$/.test(end||''))return null;
-  const [sh,sm]=start.split(':').map(Number),[eh,em]=end.split(':').map(Number);
-  return ((eh*60+em)-(sh*60+sm)+1440)%1440;
-}
 export function mobileGroupsOnDate(groups,day){
   return groupsOnBriefingDate(groups,day);
 }
@@ -36,7 +19,7 @@ export function mobileDutyCard(groups,options){
   const card=buildTodayBriefing({...options,groups:input,lookup:()=>({tz:zone}),reportBeforeMins:()=>0,rosterValues:true});
   const first=ordered.find(g=>g.kind==='flight')?.items?.[0];
   const active=ordered.filter(g=>g.kind==='flight'||card.sectors.some(s=>s.id===(g.entryId||g.dutyId)));
-  const endEpoch=groupEndEpoch(active.at(-1));
+  const endEpoch=groupDutyEnd(active.at(-1));
   const stations=[];
   const routeEntryIds=[];
   for(const g of active){
@@ -51,23 +34,11 @@ export function mobileDutyCard(groups,options){
   const dutyId=active[0]?.items?.[0]?.id||active[0]?.entryId||active[0]?.dutyId||'';
   const companion=options?.profileRole==='Captain'?first?.sicName:options?.profileRole==='First Officer'?first?.picName:'';
   const crew=companion?`${options.profileRole==='Captain'?'FO':'CPT'}: ${companion}`:'';
-  const entries=ordered.flatMap(g=>(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]));
-  const unique=[...new Map(entries.filter(e=>e?.id||e?.entryId).map(e=>[e.id||e.entryId,e])).values()];
-  const creditMinutes=unique.reduce((sum,e)=>sum+(primaryMinutes(e)||0),0);
-  let dutyMinutes=0,dutyForecast=false,dutyAvailable=false;
-  for(const g of ordered){
-    const groupEntries=(g.kind==='flight'?g.items||[]:g.entryId?[g]:[]);
-    if(groupEntries.length&&g.status==='done'&&groupEntries.every(e=>storedMinutes(e.totalDuty)!=null)){
-      dutyMinutes+=groupEntries.reduce((sum,e)=>sum+storedMinutes(e.totalDuty),0);
-      dutyAvailable=true;
-    }else{
-      const estimate=clockDistance(g.start,g.end);
-      if(estimate!=null){dutyMinutes+=estimate;dutyAvailable=true;dutyForecast=true}
-    }
-  }
+  const {creditMinutes,creditAvailable}=briefingCredits(ordered);
+  const dutyMinutes=briefingDutyMinutes(ordered);
   const nextDay=endEpoch!=null && briefingCalendarDate(endEpoch,zone)===card.tomorrow;
   const end=systemClock(endEpoch)+(nextDay?' +1':''),report=systemClock(card.reportEpoch);
-  return {...card,endEpoch,end,report,leave:systemClock(card.leaveEpoch),wake:systemClock(card.wakeEpoch),stations,routeEntryIds,crew,creditMinutes,creditAvailable:unique.some(e=>primaryMinutes(e)!=null),dutyMinutes:dutyAvailable?dutyMinutes:null,firstEntryId:first?.id||'',dutyId,alarmId:dutyId?uuidFromSeed(`nexa-alarm:${dutyId}`):'',activity:active.map(g=>g.activityType||'Flight').filter((x,i,a)=>a.indexOf(x)===i).join(' · ')};
+  return {...card,endEpoch,end,report,leave:systemClock(card.leaveEpoch),wake:systemClock(card.wakeEpoch),stations,routeEntryIds,crew,creditMinutes,creditAvailable,dutyMinutes,firstEntryId:first?.id||'',dutyId,alarmId:dutyId?uuidFromSeed(`nexa-alarm:${dutyId}`):'',activity:active.map(g=>g.activityType||'Flight').filter((x,i,a)=>a.indexOf(x)===i).join(' · ')};
 }
 
 export function createMobileBriefing({snapshot,plugin,openEntry,formatAirport,alarmKey,formatDuration,supportsAlarms=true}){

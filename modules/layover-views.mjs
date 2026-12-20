@@ -1,3 +1,4 @@
+import {layoverPayment} from './layover-settings.mjs';
 /**
  * Read-only view models (§01 Main, §03 Details, §04 Included, §06 PDF).
  * Screens read the stored layover fields.
@@ -31,8 +32,9 @@ export function resolveLayoverDisplay(trip = {}, opts = {}){
   const durationMins = positiveNumber(row.trip);
   const notReceived = !!row.notReceived;
   const currency = String(row.allowanceCurrency || opts.currency || '').toUpperCase();
-  const amountValue = notReceived ? 0 : positiveNumber(row.allowance);
-  const cashText = positiveNumber(row.cashAmount) > 0
+  const payment=layoverPayment(row);
+  const amountValue = payment.paidOutsidePayslip ? 0 : positiveNumber(row.allowance);
+  const cashText = payment.cashAmount > 0
     ? moneyText(row.cashAmount, row.cashCurrency)
     : '';
   return {
@@ -49,18 +51,11 @@ export function resolveLayoverDisplay(trip = {}, opts = {}){
   };
 }
 
-/** Cash XOR payslip: one money language — cash currency if cash>0, else payslip amount. */
-function xorDisplayMoney(display){
-  if(display.cashText) return {amount: display.cashText, cash: ''};
-  return {amount: display.amountText || '', cash: ''};
-}
-
 /** §01 Main card row */
 export function mainLayoverCard(trip, opts = {}){
   const row = normalizeStoredTrip(trip) || {};
   const name = opts.name || row.name || 'LAYOVER';
   const display = resolveLayoverDisplay(row, opts);
-  const money = xorDisplayMoney(display);
   return {
     id: row.id,
     name,
@@ -68,10 +63,10 @@ export function mainLayoverCard(trip, opts = {}){
     start: row.start,
     end: row.end,
     totalPayableTime: display.payableText,
-    amount: money.amount,
-    cash: money.cash,
+    amount: display.amountText,
+    cash: display.cashText,
     payableMins: display.payableMins,
-    amountValue: display.cashText ? positiveNumber(row.cashAmount) : display.amountValue,
+    amountValue: display.amountValue,
     amountFrozen: false,
     readOnly: false
   };
@@ -81,7 +76,6 @@ export function mainLayoverCard(trip, opts = {}){
 export function detailsLayoverView(trip, opts = {}){
   const row = normalizeStoredTrip(trip) || {};
   const display = resolveLayoverDisplay(row, opts);
-  const money = xorDisplayMoney(display);
   return {
     id: row.id,
     name: opts.name || row.name || 'LAYOVER',
@@ -89,9 +83,8 @@ export function detailsLayoverView(trip, opts = {}){
     end: row.end,
     totalDuration: display.durationText,
     totalPayableTime: display.payableText,
-    amount: money.amount,
-    // No separate "Cash Received" row — XOR folds cash into Amount.
-    cashReceived: '',
+    amount: display.amountText,
+    cashReceived: display.cashText,
     remarks: row.remarks || '',
     amountFrozen: false,
     readOnly: false,
@@ -131,22 +124,8 @@ export function pdfLayoverRows(trips = [], opts = {}){
   return (trips || []).map(source => {
     const trip = normalizeStoredTrip(source) || {};
     const display = resolveLayoverDisplay(trip, opts);
-    const notReceived = display.notReceived || !!trip.notReceived;
-    const paidInCash = !!trip.paidInCash;
-    const inPayroll = !(notReceived || paidInCash || trip.payslipInclusion === 'outside' || trip.paidOutsidePayslip);
-    const amount = inPayroll ? display.amountText : '';
-    let outOfPayroll = '';
-    if(notReceived){
-      // Calculated Amount stays zero; cash (if any) may still appear Out of Payroll.
-      if(display.cashText) outOfPayroll = display.cashText;
-    }else if(!inPayroll){
-      const parts = [];
-      if(display.amountText) parts.push(display.amountText);
-      if(display.cashText) parts.push(display.cashText);
-      outOfPayroll = parts.join(' · ');
-    }else if(paidInCash && display.cashText){
-      outOfPayroll = display.cashText;
-    }
+    const amount=display.amountText;
+    const outOfPayroll=display.cashText;
     return {
       name: trip.name || 'Layover',
       startDate: String(trip.start || '').slice(0, 10),
@@ -178,9 +157,6 @@ export function addLayoverProjectionView(quantities, payrollAmount, opts = {}){
     : '';
   if(amount && !quantities.notReceived){
     rows.push({label: 'Calculated Amount', value: '', money: amount});
-  }
-  if(quantities.notReceived){
-    rows.push({label: 'Not Received', value: 'On', money: ''});
   }
   if(quantities.paidInCash){
     rows.push({label: 'Paid in Cash', value: 'On', money: payrollAmount?.outOfPayrollAmount ? moneyText(payrollAmount.outOfPayrollAmount, payrollAmount.outOfPayrollCurrency || opts.currency) : ''});

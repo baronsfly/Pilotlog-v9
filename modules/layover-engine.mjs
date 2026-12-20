@@ -1,3 +1,4 @@
+import {layoverPayment} from './layover-settings.mjs';
 /**
  * Layover LEGO facade — one write path, one calc engine, one final quantity value.
  * Screens are read-only consumers; Payroll supplies money via stub/adapter.
@@ -56,11 +57,13 @@ export function createLayoverEngine({
   readTrips,
   listIncludedActivities,
   dutyStartMs,
+  zoneForAirport,
   dutyEndMs,
   isFlight,
   stamp
 } = {}){
   const helpers = {
+    zoneForAirport,
     dutyStartMs,
     dutyEndMs,
     isFlight
@@ -86,11 +89,7 @@ export function createLayoverEngine({
     try{
       const cfg = currentSettings();
       const acts = activities || includedForWindow(start, end);
-      const effectiveFlags = {...flags,
-        notReceived: cfg.enableNotReceived && flags.notReceived === true,
-        paidInCash: cfg.enablePaidInCash && flags.paidInCash === true,
-        cashAmount: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashAmount : 0,
-        cashCurrency: cfg.enablePaidInCash && flags.paidInCash === true ? flags.cashCurrency : ''};
+      const effectiveFlags={...flags,...layoverPayment(flags)};
       const {tiers,...common}=cfg;
       const parts=[];
       for(const [index,tier] of (tiers.length?tiers:[{}]).entries()){
@@ -103,13 +102,13 @@ export function createLayoverEngine({
         const money=stubPayrollLayoverAmount(input,settings);
         parts.push({q,money});
       }
-      const quantities={...parts[0].q,warnings:[...new Set(parts.flatMap(p=>p.q.warnings))]};
+      const quantities={...parts[0].q,paymentError:parts.find(p=>p.q.paymentError)?.q.paymentError||'',warnings:[...new Set(parts.flatMap(p=>p.q.warnings))]};
       const total=key=>parts.reduce((sum,p)=>sum+Math.round((p.money[key]||0)*100),0)/100;
       const payrollAmount={...parts[0].money,amount:total('amount'),tax:total('tax'),
         components:parts.flatMap(p=>p.money.components)};
       quantities.allowanceTax=payrollAmount.tax;
       if(parts.length>1)quantities.tierResults=parts.map(({q,money})=>({
-        text:formatPayableText(q),deduction:q.deduct.label,minutes:q.deductedMinutes,amount:money.amount,tax:money.tax
+        unit:q.payableUnit,quantity:q.payableQuantity,zone:q.zone,text:formatPayableText(q),deduction:q.deduct.label,minutes:q.deductedMinutes,amount:money.amount,tax:money.tax
       }));
       return {quantities,payrollAmount,settings:cfg,projection:addLayoverProjectionView(quantities,payrollAmount,{currency:cfg.currency})};
     }catch(error){
@@ -118,29 +117,51 @@ export function createLayoverEngine({
     }
   }
 
+  function preview(start,end,flags,existing,activities){
+    const old=existing&&normalizeStoredTrip(existing);
+    const payment=layoverPayment(flags);
+    const previous=old&&layoverPayment(old);
+    const unchanged=old&&String(old.start).slice(0,16)===start&&String(old.end).slice(0,16)===end&&
+      !!old.holiday===!!flags.holiday&&!!old.off===!!flags.off&&
+      (old.layoverAirport||'')===(flags.layoverAirport||'')&&
+      (old.homeAirport||flags.homeAirport||'')===(flags.homeAirport||'')&&
+      payment.paidOutsidePayslip===previous.paidOutsidePayslip;
+    if(old&&(old.locked||unchanged)){
+      const chosen=old.locked?previous:payment;
+      const quantities={...old.savedQuantities,totalDurationMinutes:old.trip,totalPayableMinutes:old.layover,
+        payableUnit:old.payableUnit||'hours',payableQuantity:old.payableQuantity??old.layover/60,
+        tierResults:old.tierResults,holiday:old.holiday,off:old.off,...chosen};
+      const payrollAmount={amount:chosen.paidOutsidePayslip?0:old.allowance,currency:old.allowanceCurrency,
+        outOfPayrollAmount:chosen.cashAmount,outOfPayrollCurrency:chosen.cashCurrency};
+      return {preserved:true,quantities,payrollAmount,projection:addLayoverProjectionView(quantities,payrollAmount)};
+    }
+    return calculate(start,end,flags,activities);
+  }
+
   function buildRecord(input){
     try{
-      const result = calculate(input.start, input.end, {
-        notReceived: input.notReceived,
-        paidInCash: input.paidInCash,
-        holiday: input.holiday,
-        off: input.off,
-        cashAmount: input.cashAmount,
-        cashCurrency: input.cashCurrency,
-      }, input.activities);
-      if(!result) return null;
+      if(input.existing?.locked)throw new Error('This Layover is locked.');
+      const result=preview(input.start,input.end,input,input.existing,input.activities);
+      if(!result)return null;
+      if(result.quantities.paymentError)throw new Error(result.quantities.paymentError);
+      if(result.preserved){
+        const row={...input.existing,...layoverPayment(input),name:input.name,remarks:input.remarks};
+        delete row.notReceived;
+        return stamp?stamp(row):row;
+      }
       return toPersistedTripRecord({
         existing: input.existing || null,
         id: input.id,
         base: input.base,
+        homeAirport:input.homeAirport,layoverAirport:input.layoverAirport,
         name: input.name,
         start: input.start,
         allowance: result.payrollAmount && Number.isFinite(Number(result.payrollAmount.amount)) ? Number(result.payrollAmount.amount) : null,
         allowanceCurrency: result.payrollAmount?.currency ?? null,
         end: input.end,
         remarks: input.remarks,
-        cashAmount: input.cashAmount,
-        cashCurrency: input.cashCurrency,
+        cashAmount: result.quantities.cashAmount,
+        cashCurrency: result.quantities.cashCurrency,
         quantities: result.quantities,
         stamp: stamp || ((row) => row)
       });
@@ -168,6 +189,7 @@ export function createLayoverEngine({
     currentSettings,
     formVisibility: () => layoverFormVisibility(currentSettings()),
     calculate,
+    preview,
     buildRecord,
     listSaved,
     mainCards,
