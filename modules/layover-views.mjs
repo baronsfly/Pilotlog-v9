@@ -4,7 +4,7 @@ import {layoverPayment} from './layover-settings.mjs';
  * Screens read the stored layover fields.
  */
 
-import {formatDurationText, formatPayableText} from './layover-quantities.mjs';
+import {layoverBreakdown, formatDurationText, formatPayableText} from './layover-quantities.mjs';
 import {normalizeStoredTrip} from './universal-payroll.mjs';
 
 function monthYearFromStart(start){
@@ -106,32 +106,18 @@ export function detailsLayoverView(trip, opts = {}){
   };
 }
 
-/** §04 Included Entries — saved values only, never today's settings. */
+/** §04 Included Entries — format only positive shares supplied by the Core. */
 export function includedEntriesView(entries = [], quantities = null, deduct = null){
-  const basis=quantities?.deduct??deduct;
-  const byId = new Map((quantities?.included || []).map(row => [row.id, row]));
-  return (entries || []).map(entry => {
-    const row = byId.get(entry.id);
-    const deductions = [];
-    if(row){
-      const minutes=row.deducted??(basis?.flight?row.flightMinutes:basis?.duty?row.dutyMinutes:
-        positiveNumber(row.dutyMinutes)||row.flightMinutes);
-      const label=basis?.label||(basis?.duty||positiveNumber(row.dutyMinutes)?'Total Duty':'Deduction');
-      const item=savedDeduction(minutes,label);
-      if(item)deductions.push(quantities.tierResults?.length?{...item,label:'Tier 1 · '+item.label}:item);
-    }
-    return {
-      id: entry.id,
-      date: entry.date || '',
-      dutyType: entry.dutyType || '',
-      from: entry.dep || '',
-      to: entry.arr || '',
-      deductions,
-      // Amount / Cash Received omit if 0 — left empty for screen layer
-      amount: '',
-      cashReceived: ''
-    };
-  });
+  const rows=quantities?layoverBreakdown({
+    savedQuantities:{...quantities,deduct:quantities.deduct??deduct},
+    duty:quantities.deductedMinutes,payableUnit:quantities.payableUnit,tierResults:quantities.tierResults
+  },entries,{},{}).entries:entries;
+  return rows.map(entry=>({
+    id:entry.id,date:entry.date||'',dutyType:entry.dutyType||'',
+    from:entry.dep||'',to:entry.arr||'',
+    deductions:(entry.shares||[]).map(d=>savedDeduction(d.minutes,d.label)).filter(Boolean),
+    amount:'',cashReceived:''
+  }));
 }
 
 /** §06 PDF Layover columns + Out of Payroll */

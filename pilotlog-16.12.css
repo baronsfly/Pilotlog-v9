@@ -130,13 +130,13 @@ main>section:not(.hidden){animation:pilotlogViewIn .16s ease-out}
 .expiry-row:last-child{border-bottom:0}
 .expiry-valid{border-left-color:#2e9b57;background:rgba(46,155,87,.07)}
 .expiry-warning{border-left-color:#d8a51c;background:rgba(216,165,28,.10)}
-.expiry-expired{border-left-color:#c5372f;background:rgba(197,55,47,.09)}
+.expiry-critical,.expiry-expired{border-left-color:#c5372f;background:rgba(197,55,47,.09)}
 .expiry-unknown{border-left-color:#8a8a8e}
 .expiry-meta{text-align:right}
 .expiry-meta>span{display:block;font-size:.82rem;margin-top:3px}
 .expiry-valid .expiry-meta>span{color:#247a45}
 .expiry-warning .expiry-meta>span{color:#9a7310}
-.expiry-expired .expiry-meta>span{color:#aa2d27}
+.expiry-critical .expiry-meta>span,.expiry-expired .expiry-meta>span{color:#aa2d27}
 .roster-today-anchor{height:1px;scroll-margin-top:12px}
 .roster-month-empty{padding:14px 10px}
 
@@ -1616,3 +1616,12 @@ input.mobile-wake{background:transparent;border:0;color:inherit;text-align:cente
 
 #payrollConfigurator .night-options{display:flex;flex-wrap:wrap;gap:6px}
 #payrollConfigurator .night-options button{width:auto;max-width:100%;white-space:normal;text-align:left;padding:8px 12px}
+
+.rowitem .layover-deductions {margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+.rowitem .layover-deductions b {display:inline-block;white-space:nowrap;color:var(--pl-navy)}
+.rowitem .layover-deductions>div+div {margin-top:4px}
+
+#paySettingsForm .flight-methods{display:flex;flex-wrap:wrap;gap:6px}
+#paySettingsForm .flight-methods button[aria-pressed=true]{background:#163857;color:white}
+#paySettingsForm .flight-tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:center}
+#paySettingsForm .flight-tier-grid input{min-width:0;width:100%;box-sizing:border-box}

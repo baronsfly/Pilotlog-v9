@@ -30,7 +30,7 @@ export function createStatistics({
     const timeGroups={};
     for(const {key} of selected){
       if(key==='totalDuty')timeGroups[key]=totalDutyMinsForRows(totalDutyRowsForTotals(rows));
-      else if(nextTimeKeys.includes(key))timeGroups[key]=sum(all,f=>numericTime(f[key])??0);
+      else if(key!=='groundTime'&&nextTimeKeys.includes(key))timeGroups[key]=sum(all,f=>numericTime(f[key])??0);
       else timeGroups[key]=sum(all,f=>timeGroupFinalValue(f,key,all));
     }
     const totalInstrument=sum(all,f=>timeGroupFinalValue(f,'totalInstrument'));

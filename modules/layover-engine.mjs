@@ -5,7 +5,7 @@ import {layoverPayment} from './layover-settings.mjs';
  */
 
 import {normalizeLayoverSettings, layoverFormVisibility, applyLayoverSettingsToPayrollConfig} from './layover-settings.mjs';
-import {computeLayoverQuantities, formatPayableText, formatDurationText} from './layover-quantities.mjs';
+import {layoverBreakdown, computeLayoverQuantities, formatPayableText, formatDurationText} from './layover-quantities.mjs';
 import {
   isHistoricalLayover,
   toPayrollLayoverInput,
@@ -56,6 +56,7 @@ export function createLayoverEngine({
   currency,
   readTrips,
   listIncludedActivities,
+  entryById,
   dutyStartMs,
   zoneForAirport,
   dutyEndMs,
@@ -63,6 +64,7 @@ export function createLayoverEngine({
   stamp
 } = {}){
   const helpers = {
+    entryById,
     zoneForAirport,
     dutyStartMs,
     dutyEndMs,
@@ -108,7 +110,10 @@ export function createLayoverEngine({
         components:parts.flatMap(p=>p.money.components)};
       quantities.allowanceTax=payrollAmount.tax;
       if(parts.length>1)quantities.tierResults=parts.map(({q,money})=>({
-        unit:q.payableUnit,quantity:q.payableQuantity,zone:q.zone,text:formatPayableText(q),deduction:q.deduct.label,minutes:q.deductedMinutes,amount:money.amount,tax:money.tax
+        unit:q.payableUnit,quantity:q.payableQuantity,zone:q.zone,text:formatPayableText(q),
+        deduction:q.deduct.label,deductionBasis:q.deductionBasis,minutes:q.deductedMinutes,
+        included:q.included.filter(row=>row.deducted>0).map(({id,deducted,dutyEndId})=>({id,deducted,dutyEndId})),
+        amount:money.amount,tax:money.tax
       }));
       return {quantities,payrollAmount,settings:cfg,projection:addLayoverProjectionView(quantities,payrollAmount,{currency:cfg.currency})};
     }catch(error){
@@ -197,7 +202,11 @@ export function createLayoverEngine({
       const cfg = currentSettings();
       return detailsLayoverView(trip, {name, currency: cfg.currency, rate: cfg.rate});
     },
-    included: (entries, quantities) => includedEntriesView(entries, quantities, currentSettings().deduct),
+    breakdown(trip,activities){
+      const detail=layoverBreakdown(trip,activities,currentSettings(),helpers);
+      return {...detail,entries:includedEntriesView(detail.entries)};
+    },
+    included: (entries, quantities) => includedEntriesView(entries, quantities),
     pdfRows: (trips) => {
       const cfg = currentSettings();
       return pdfLayoverRows(trips, {currency: cfg.currency, rate: cfg.rate});

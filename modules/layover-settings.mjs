@@ -6,6 +6,10 @@
 const modes={hours:'layoverHours',days:'tripDays',nights:'nights'};
 const labels={schedBlock:'Schedule Block',block:'Actual Block',airTime:'Air Time',totalDuty:'Total Duty'};
 
+export function layoverBasisKey(value){
+  return Object.keys(labels).find(key=>key===value||labels[key]===value)||'';
+}
+
 function number(value){
   return value==null || value==='' || !Number.isFinite(Number(value)) ? null : Number(value);
 }

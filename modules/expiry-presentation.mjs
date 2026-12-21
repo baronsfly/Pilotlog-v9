@@ -1,4 +1,4 @@
-export function createExpiryPresentation({upper,isoDateLocal,displayDate}){
+export function createExpiryPresentation({upper,displayDate,settings=()=>({})}){
   function expiryDaysRemaining(expiry,now=new Date()){
     if(!expiry)return null;
     const end=new Date(`${expiry}T00:00:00`);
@@ -6,15 +6,14 @@ export function createExpiryPresentation({upper,isoDateLocal,displayDate}){
     const start=new Date(now.getFullYear(),now.getMonth(),now.getDate());
     return Math.round((Date.UTC(end.getFullYear(),end.getMonth(),end.getDate())-Date.UTC(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
   }
-  function expiryStatus(expiry,now=new Date(),record={}){
+  function expiryStatus(expiry,now=new Date()){
     const days=expiryDaysRemaining(expiry,now);
     if(days===null)return{days:null,state:'unknown',label:'NO EXPIRY'};
     if(days<0)return{days,state:'expired',label:`EXPIRED ${Math.abs(days)} DAY${Math.abs(days)===1?'':'S'} AGO`};
-    const title=upper([record.courseType,record.name,record.title,record.ratingType,record.licenseType,record.englishType,expiryTitle(record)].filter(Boolean).join(' '));
-    const monthEnd=new Date(now.getFullYear(),now.getMonth()+2,0).getDate(),monthAhead=new Date(now.getFullYear(),now.getMonth()+1,Math.min(now.getDate(),monthEnd));
-    const threshold=record.category==='instructor'?365:/OPC|LPC/.test(title)?90:record.category==='medical'?45:/EPC/.test(title)?expiryDaysRemaining(isoDateLocal(monthAhead),now):15;
-    if(days<=threshold)return{days,state:'warning',label:`${days} DAY${days===1?'':'S'} REMAINING`};
-    return{days,state:'valid',label:`${days} DAYS REMAINING`};
+    const {expiryYellowDays:yellow,expiryRedDays:red}=settings();
+    const within=limit=>Number.isSafeInteger(limit)&&limit>=0&&days<=limit;
+    const state=within(red)?'critical':within(yellow)?'warning':'valid';
+    return{days,state,label:`${days} DAY${days===1?'':'S'} REMAINING`};
   }
   function expiryCategoryLabel(category){
     return category==='license'?'LICENCE':

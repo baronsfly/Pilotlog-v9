@@ -55,7 +55,18 @@ export function createActivityEngine({
     if(entryHasTimeValue(entry,'night'))return numericTime(entry.night)??0;
     return resolvedNightMins(entry);
   }
+  function groundTimeMinutes(entry){
+    if(!isFlight(entry))return null;
+    if(entry.locked||entryManualField(entry,'groundTime')||entryFieldSource(entry,'groundTime')==='manual'||
+      entryFieldIsSource(entry,'groundTime'))return numericTime(entry.groundTime);
+    const total=numericTime(entry.totalFlightTime),air=numericTime(entry.airTime);
+    // A missing OFF/ON pair produces a zero placeholder, not a measured duration.
+    if(total==null||air==null||air>total||total===0)return null;
+    if(air===0&&!(entry.off&&entry.on)&&!entryManualField(entry,'airTime')&&!entryFieldIsSource(entry,'airTime'))return null;
+    return total-air;
+  }
   function calculatedTimeGroupValue(entry,key,allEntries=null){
+    if(key==='groundTime')return groundTimeMinutes(entry);
     const block=entryBlockMins(entry),simulatorTime=resolvedSimulatorTimeMins(entry);
     switch(key){
       case'totalFlightTime':return isFlight(entry)?block:0;
@@ -79,6 +90,7 @@ export function createActivityEngine({
     }
   }
   function timeGroupFinalValue(entry,key,allEntries=null){
+    if(key==='groundTime')return isFlight(entry)?numericTime(entry.groundTime)??0:0;
     if(key==='credit')return policy.creditMinsForEntry(entry);
     if(key==='totalInstrument'){const value=Object.prototype.hasOwnProperty.call(entry||{},key)?entry[key]:entry?.logtenCustom?.totalInstrument;return numericTime(value)??0}
     if(!timeGroupKeys.has(key))return 0;

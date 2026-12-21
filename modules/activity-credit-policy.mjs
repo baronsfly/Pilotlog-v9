@@ -29,7 +29,7 @@ export function createActivityCreditPolicy({
   }
 
   function creditMinsForEntry(entry){
-    if(entry?.payContributions)return primaryMinutes(entry);
+    if(entry?.payContributions||entry?.nightDutyCredit?.minutes)return primaryMinutes(entry);
     if(!entry||!Object.prototype.hasOwnProperty.call(entry,'credit'))return null;
     return numericTime(entry.credit);
   }

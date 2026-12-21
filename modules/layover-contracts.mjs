@@ -75,7 +75,7 @@ export function toPersistedTripRecord({
   const record=stamp({
     ...prior,
     homeAirport,layoverAirport,
-    savedQuantities:q?{deduct:q.deduct,dutySumMinutes:q.dutySumMinutes,flightSumMinutes:q.flightSumMinutes,
+    savedQuantities:q?{deduct:q.deduct,deductionBasis:q.deductionBasis,deductedMinutes:q.deductedMinutes,dutySumMinutes:q.dutySumMinutes,flightSumMinutes:q.flightSumMinutes,
       included:q.included,warnings:q.warnings,zone:q.zone}:null,
     id,
     base: String(base || prior?.base || '').toUpperCase(),

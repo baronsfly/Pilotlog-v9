@@ -1,5 +1,5 @@
 import {formatPayableText} from './layover-quantities.mjs';
-import {nightDutyFacts,nightSettings,rejectNightWindows,monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
+import {flightTimeMethods,nightSettings,rejectNightWindows,monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
 import {normalizeLayoverSettings,layoverPayment,layoverWindowError} from './layover-settings.mjs';
 // Universal payroll. One configuration, one calculation. No airline tax engine and no Core writes.
 // §21 undecided contract rules are not invented: annual settlement, holiday calendars, percentage
@@ -74,7 +74,8 @@ export function defaultUniversalConfig(){
     distanceUnit:'NM',
     profile:{rank:'',customFunctionName:'',functions:{management:false,training:false,office:false,custom:false}},
     fixed:{tierCount:1,tiers:[{name:'',amount:'',taxPct:''}],seniorityPercent:{rate:'',tierIndex:'',taxPct:''}},
-    variable:{time:tierBox(),distance:distanceTierBox(),sector:sectorTierBox(),air:sectorTierBox(),duty:sectorTierBox(),
+    variable:{time:tierBox(),distance:distanceTierBox(),sector:sectorTierBox(),duty:sectorTierBox(),
+      ...Object.fromEntries(Object.keys(flightTimeMethods).map(id=>[id,sectorTierBox()])),
       posFixed:{enabled:false,rate:'',taxPct:''},
       posTime:{...sectorTierBox(),basis:'scheduledBlock',target:'positioning',fixed:'',percent:100,rounding:false,minutes:30,direction:'up'},
       posDistance:{...distanceTierBox(),target:'positioning',unit:'NM'}},
@@ -171,12 +172,12 @@ function pickPaymentTiers(src,variable){
   const empty={enabled:false,period:'monthly',tierCount:1,tiers:[emptyTier()],taxPct:''};
   const raw=src?.paymentTiers;
   if(paymentTiersConfigured(raw)){
-    const requested=Math.max(1,Number(raw.tierCount)||raw.tiers.length||1);
+    const requested=Math.max(1,Number(raw.tierCount)||raw.tiers?.length||1);
     return {
       enabled:raw.enabled===true||variable?.time?.enabled===true,
       period:raw.period==='annual'?'annual':'monthly',
       tiers:normalizeTier(raw.tiers,requested,raw.thenRate),
-      tierCount:Math.max(requested,raw.tiers.length),
+      tierCount:Math.max(requested,raw.tiers?.length||0),
       taxPct:raw.taxPct??''
     };
   }
@@ -203,17 +204,16 @@ export function normalizeConfig(raw){
   const variable={
     time:mergeBox(base.variable.time,src.variable?.time),
     distance:mergeBox(base.variable.distance,src.variable?.distance),
-    air:mergeBox(base.variable.air,src.variable?.air),
     duty:mergeBox(base.variable.duty,src.variable?.duty),
     sector:mergeBox(base.variable.sector,src.variable?.sector)
   };
-  for(const key of ['posFixed','posTime','posDistance']){
+  for(const key of [...Object.keys(flightTimeMethods),'posFixed','posTime','posDistance']){
     variable[key]=mergeBox(base.variable[key],src.variable?.[key]);
   }
   variable.posDistance.unit=variable.posDistance.unit==='KM'?'KM':'NM';
-  for(const key of ['time','distance','sector','duty','air','posTime','posDistance']){
+  for(const key of ['time','distance','sector','duty',...Object.keys(flightTimeMethods),'posTime','posDistance']){
     const box=variable[key];
-    if(key==='air'||key==='duty'){
+    if(Object.hasOwn(flightTimeMethods,key)||key==='duty'){
       box.percent??=100;
       box.minutes??=30;
       box.direction??='up';
@@ -1004,16 +1004,10 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
     });
   }
 
-  // The saved monthly fixed allowance is paid once. Hours enter the flight tiers once.
-  const nightBonus=facts.nightBonus||0;
+  // Flight hours already contain the uplift. Only the flat allowance is separate.
   if(facts.nightAmount>0){
     lines.push({id:'night-amount',name:'Night Duty',kind:'variable',quantity:'fixed',
       amount:roundMoney(facts.nightAmount),tax:0,taxPct:0,basis:'fixedAmount'});
-  }
-  if(nightBonus>0){
-    bonusCreditHours+=nightBonus;
-    lines.push(withQuantityMeta({id:'night-credit',name:'Credit Night Duty',kind:'credit',
-      amount:0,tax:0,taxPct:0,creditHours:nightBonus},durationQuantity(nightBonus)));
   }
 
   // Public Holiday Duty — requires user-entered dates (no national calendar invented).
@@ -1079,8 +1073,8 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
   const pushBasis=(id,name,box,quantity,meta={})=>{
     if(!box?.enabled&&!hasSaved(id))return;
     if(box.period==='annual'){
-      basisLines.push({id,name,kind:'variable',quantity:quantity??'',amount:0,taxPct:0,tax:0,disabledReason:'annual_period_undecided',note:'Annual period settlement is open (§21).'});
-      notes.push(`${name}: annual settlement undecided (§21)`);
+      basisLines.push({id,name,kind:'variable',quantity:quantity??'',amount:0,taxPct:0,tax:0,disabledReason:'annual_period_undecided',note:'Choose Monthly in Flight Activity Pay to enable this rate.'});
+      notes.push(`${name}: annual rate inactive`);
       return;
     }
     if(meta.missing){
@@ -1103,7 +1097,7 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
       (additionalCredits.get('training-simulatorTraining')||0)+(additionalCredits.get('training-groundCourse')||0);
     const skipped=Math.max(0,Math.min(foldedTraining,Number(facts.rosterEmbeddedCreditHours)||0));
     const additionalHours=[...additionalCredits.values()].reduce((sum,hours)=>sum+hours,0)-skipped;
-    const payableBonus=timeEnabled?nightBonus+customCredit+additionalHours:0;
+    const payableBonus=timeEnabled?customCredit+additionalHours:0;
     const qty=picked.missing?0:Math.max(earned,guaranteed)+payableBonus;
     pushBasis('time','Flight Activity Pay',payTiers,qty,{
       missing:picked.missing,
@@ -1116,14 +1110,16 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
   const distance=facts.distance;
   const duty=saved?saved.duty/60:facts.paidDutyHours;
   const sectors=facts.paidSectorCount;
-  const air=(saved?.air??0)/60;
   pushBasis('distance','Distance ('+cfg.distanceUnit+')',cfg.variable.distance,distance,{
     missing:noDistanceData('distance',distance,facts.distanceMissing),note:'Missing distance.',quantityMeta:distanceQuantity(distance)
   });
   pushBasis('duty','Duty Duration',cfg.variable.duty,duty,{
     basis:'dutyHours',missing:duty==null,quantityMeta:durationQuantity(duty)
   });
-  pushBasis('air','Air Time',cfg.variable.air,air,{basis:'airTime',quantityMeta:durationQuantity(air)});
+  for(const [id,{label,basis}] of Object.entries(flightTimeMethods)){
+    const hours=(saved?.[id]??0)/60;
+    pushBasis(id,label,cfg.variable[id],hours,{basis,quantityMeta:durationQuantity(hours)});
+  }
   pushBasis('sector','Sector',cfg.variable.sector,sectors,{
     basis:'sector',missing:sectors==null,quantityMeta:countQuantity(sectors)
   });
@@ -1789,20 +1785,21 @@ export function validateUniversalConfig(config){
     if(fixedPos.rate===''||!Number.isFinite(Number(fixedPos.rate))||Number(fixedPos.rate)<0)errors.push('Positioning amount must be a non-negative number.');
     checkTax('Positioning',fixedPos.taxPct);
   }
-  for(const kind of ['time','distance','sector','duty','air','posTime','posDistance']){
+  for(const kind of ['time','distance','sector','duty',...Object.keys(flightTimeMethods),'posTime','posDistance']){
     const box=kind==='time'?cfg.paymentTiers:cfg.variable[kind];
     if(!box.enabled)continue;
     if(kind==='posTime'&&box.basis==='fixed'&&!/^\d{1,2}:[0-5]\d$/.test(box.fixed||''))errors.push('Positioning fixed credit must be HH:MM.');
-    if(kind==='air'||kind==='duty'||kind==='posTime'){
-      if(box.usePercent&&(box.percent===''||!Number.isFinite(Number(box.percent))||Number(box.percent)<0))errors.push(kind+' percentage must be a non-negative number');
-      if(box.basis!=='fixed'&&box.rounding&&(!Number.isInteger(Number(box.minutes))||Number(box.minutes)<=0||!['up','down'].includes(box.direction)))errors.push(kind+' rounding must have positive whole minutes and a direction');
+    if(kind==='time'||Object.hasOwn(flightTimeMethods,kind)||kind==='duty'||kind==='posTime'){
+      const rule=kind==='time'?cfg.variable.time.flightRule||{}:box;
+      if(rule.usePercent&&(rule.percent===''||!Number.isFinite(Number(rule.percent))||Number(rule.percent)<0))errors.push(kind+' percentage must be a non-negative number');
+      if(rule.basis!=='fixed'&&rule.rounding&&(!Number.isInteger(Number(rule.minutes))||Number(rule.minutes)<=0||!['up','down'].includes(rule.direction)))errors.push(kind+' rounding must have positive whole minutes and a direction');
     }
     if((kind==='posTime'||kind==='posDistance')&&box.target==='flight'){
       const target=kind==='posTime'?cfg.paymentTiers:cfg.variable.distance;
       if(!target.enabled&&!target.tiers.some(t=>t.rate!==''&&t.rate!=null))errors.push('Positioning: Flight Tiers must have a rate or select Positioning Tiers.');
       continue;
     }
-    if(box.period==='annual')errors.push(`${kind}: annual period enabled but settlement is undecided (§21) — save allowed, calculation disabled`);
+    if(box.period==='annual')errors.push(`${kind}: annual rate inactive. Select Monthly to activate it.`);
     for(const [index,tier] of (box.tiers||[]).entries()){
       if(index<box.tiers.length-1&&tier.to==='')errors.push(`${kind} tier ${index+1}: Up to must be set`);
       checkFinite(`${kind} tier ${index+1} to`,tier.to);
@@ -1844,7 +1841,7 @@ export function aggregateRosterMonth(month,rows,deps){
     monthSchedule:minutes(deps.entryScheduleTotalMins),
     monthActual:minutes(deps.entryBlockMins),
     monthDuty:deps.totalDutyMinsForRows(entries),
-    monthCredit:deps.monthCreditMins(month,entries)+nightDutyFacts(flights).nightBonus*60
+    monthCredit:deps.monthCreditMins(month,entries)
   };
 }
 

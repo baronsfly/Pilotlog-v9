@@ -3,7 +3,7 @@
  * Times and countable units only — never money, FX, or tax.
  */
 
-import {normalizeLayoverSettings,layoverPayment,layoverClockMinutes,layoverWindowError} from './layover-settings.mjs';
+import {layoverBasisKey,normalizeLayoverSettings,layoverPayment,layoverClockMinutes,layoverWindowError} from './layover-settings.mjs';
 
 function asUtcMs(value){
   if(value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : NaN;
@@ -60,6 +60,120 @@ function calendarQuantity(start,end,cfg,zone){
   return [...overlaps.values()].filter(ms=>ms>=minimum).length;
 }
 
+function dutyKey(activity){
+  return activity.dutyRootId||activity.dutyControl?.memberIds?.[0]||activity.id||activity;
+}
+
+function closingIds(activities){
+  const ids=new Map();
+  for(const entry of activities){
+    const control=entry.dutyControl;
+    const end=control?.endEntryId||control?.memberIds?.at(-1)||(entry.offDuty?entry.id:null);
+    if(end)ids.set(dutyKey(entry),end);
+  }
+  return ids;
+}
+
+function deductionRows(activities,cfg,helpers,startMs,endMs,warnings){
+  const basis=cfg.deductionBasis;
+  const groups=new Map();
+  const included=(activities||[]).map(activity=>{
+    const {id,date,dutyType,dep,arr}=activity;
+    const row={id,date,dutyType,dep,arr,dutyMinutes:0,flightMinutes:0,deducted:0};
+    if(cfg.deduct.duty || (cfg.deduct.flight && (helpers.isFlight?.(activity) ?? (!dutyType || dutyType==='Flight')))){
+      const key=cfg.deduct.duty?dutyKey(activity):id||activity;
+      const value=activity[basis];
+      const valid=value!=null && value!=='' && Number.isFinite(Number(value)) && Number(value)>=0;
+      const prior=groups.get(key);
+      // The root and last leg may share an ID with a zero placeholder on one leg.
+      if(!prior || (valid && !prior.minutes)) groups.set(key,{activity,row,minutes:valid?Number(value):null});
+    }
+    return row;
+  });
+  let selectedSum=0;
+  const closing=cfg.deduct.duty?closingIds(activities):null;
+  const rowsById=new Map(included.map(row=>[row.id,row]));
+  for(const [key,{activity,row,minutes}] of groups){
+    if(minutes===null){
+      warnings.push([row.date,row.dep,row.arr,cfg.deduct.label,'missing'].filter(Boolean).join(' '));
+      continue;
+    }
+    if(cfg.deduct.duty){
+      const from=helpers.dutyStartMs?.(activity), to=helpers.dutyEndMs?.(activity);
+      if((from!=null && from<startMs)||(to!=null && to>endMs))warnings.push('Duty outside layover window');
+      const endId=closing.get(key);
+      const target=rowsById.get(endId)||row;
+      target.dutyMinutes=minutes;
+      target.deducted=minutes;
+      if(endId)target.dutyEndId=endId;
+    }else{
+      row.flightMinutes=minutes;
+      row.deducted=minutes;
+    }
+    selectedSum+=minutes;
+  }
+
+  return {included,selectedSum};
+}
+
+// Read-only projection. Reuse the same deduction engine when older records
+// have a total but no allocation. Never change the trip or its payable amount.
+export function layoverBreakdown(trip,activities,settings,helpers){
+  const saved=trip.savedQuantities||{};
+  const inputs=new Map(activities.map(a=>[a.id,a]));
+  const entries=saved.included?.length?saved.included:activities;
+  const rows=new Map(entries.map(a=>[a.id,{...a,shares:[]}]));
+  const linked=entries.map(a=>inputs.get(a.id)).filter(Boolean);
+  const closing=closingIds(linked);
+  const tiers=trip.tierResults?.length?trip.tierResults:[{
+    unit:trip.payableUnit||'hours',minutes:saved.deductedMinutes??
+      (saved.deduct?.duty?saved.dutySumMinutes:saved.deduct?.flight?saved.flightSumMinutes:null)??trip.duty,
+    deduction:saved.deduct?.label,deductionBasis:saved.deductionBasis
+  }];
+  const missing=[];
+  tiers.forEach((tier,index)=>{
+    if(tier.unit!=='hours'||!(tier.minutes>0))return;
+    const previous=index===0?saved.deduct:null;
+    const key=layoverBasisKey(tier.deductionBasis)||layoverBasisKey(tier.deduction)||
+      (previous?.duty?'totalDuty':'');
+    const current=settings.tiers?.[index];
+    const fallback=current?.paidBy==='hours'?layoverBasisKey(current.deductionBasis):'';
+    const basis=key||((previous?.flight&&fallback==='totalDuty')?'':fallback);
+    const cfg=normalizeLayoverSettings({enabled:true,paidBy:'hours',deductionBasis:basis});
+    const label=tier.deduction||previous?.label||cfg.deduct.label||'Deduction';
+    const duty=key==='totalDuty'||(!key&&previous?.duty);
+    const prefix=tiers.length>1?'Tier '+(index+1)+' · ':'';
+    const total=Number(tier.minutes);
+    const assign=(parts,isDuty,description)=>{
+      const allocation=new Map();
+      for(const part of parts){
+        const minutes=Number(part.deducted??(isDuty?part.dutyMinutes:part.flightMinutes));
+        if(!(minutes>0))continue;
+        const activity=inputs.get(part.id);
+        const id=isDuty?(part.dutyEndId||(activity&&closing.get(dutyKey(activity)))||part.id):part.id;
+        if(!id||allocation.has(id)||(!rows.has(id)&&!helpers.entryById?.(id)))return false;
+        allocation.set(id,minutes);
+      }
+      if([...allocation.values()].reduce((sum,n)=>sum+n,0)!==total)return false;
+      for(const [id,minutes] of allocation){
+        if(!rows.has(id))rows.set(id,{...helpers.entryById(id),shares:[]});
+        rows.get(id).shares.push({label:prefix+description,minutes});
+      }
+      return true;
+    };
+    const stored=tier.included||(index===0?saved.included:null);
+    if(stored?.length&&assign(stored,duty||(!key&&stored.some(r=>r.dutyMinutes>0)),key?label:previous?.label||'Deduction'))return;
+    const ids=trip.includedEntryIds;
+    const complete=saved.included?.length||!ids?.length||ids.every(id=>inputs.has(id));
+    if(basis&&complete&&linked.length===entries.length){
+      const rebuilt=deductionRows(linked,cfg,helpers,asUtcMs(trip.start),asUtcMs(trip.end),[]);
+      if(assign(rebuilt.included,cfg.deduct.duty,cfg.deduct.label))return;
+    }
+    missing.push(prefix+'Deduction breakdown unavailable');
+  });
+  return {entries:[...rows.values()],missing};
+}
+
 /**
  * Compute layover quantities from start/end, settings, and included Core activities.
  */
@@ -79,37 +193,9 @@ export function computeLayoverQuantities({
   const cfg = normalizeLayoverSettings(settings);
   const warnings = [];
   const totalDurationMinutes = Math.round((endMs - startMs) / 60000);
-  const basis=cfg.deductionBasis;
-  const pending=cfg.enabled && cfg.paidBy==='hours' && basis==='choose';
+  const pending=cfg.enabled && cfg.paidBy==='hours' && cfg.deductionBasis==='choose';
   if(pending)warnings.push('Choose a deduction in Layover Settings.');
-  const groups=new Map();
-  const included=(activities||[]).map(activity=>{
-    const {id,date,dutyType,dep,arr}=activity;
-    const row={id,date,dutyType,dep,arr,dutyMinutes:0,flightMinutes:0,deducted:0};
-    if(cfg.deduct.duty || (cfg.deduct.flight && (helpers.isFlight?.(activity) ?? (!dutyType || dutyType==='Flight')))){
-      const key=(cfg.deduct.duty && activity.dutyRootId)||id||activity;
-      const value=activity[basis];
-      const valid=value!=null && value!=='' && Number.isFinite(Number(value)) && Number(value)>=0;
-      const prior=groups.get(key);
-      // The root and last leg may share an ID with a zero placeholder on one leg.
-      if(!prior || (valid && !prior.minutes)) groups.set(key,{activity,row,minutes:valid?Number(value):null});
-    }
-    return row;
-  });
-  let selectedSum=0;
-  for(const {activity,row,minutes} of groups.values()){
-    if(minutes===null){
-      warnings.push([row.date,row.dep,row.arr,cfg.deduct.label,'missing'].filter(Boolean).join(' '));
-      continue;
-    }
-    if(cfg.deduct.duty){
-      const from=helpers.dutyStartMs?.(activity), to=helpers.dutyEndMs?.(activity);
-      if((from!=null && from<startMs)||(to!=null && to>endMs))warnings.push('Duty outside layover window');
-      row.dutyMinutes=minutes;
-    }else row.flightMinutes=minutes;
-    row.deducted=minutes;
-    selectedSum+=minutes;
-  }
+  const {included,selectedSum}=deductionRows(activities,cfg,helpers,startMs,endMs,warnings);
 
   let payableUnit = 'hours';
   let payableQuantity = 0;
@@ -155,6 +241,7 @@ export function computeLayoverQuantities({
     start,
     end,
     totalDurationMinutes,
+    deductionBasis:cfg.deductionBasis,
     deduct: cfg.deduct,
     dutySumMinutes: cfg.deduct.duty?selectedSum:0,
     flightSumMinutes: cfg.deduct.flight?selectedSum:0,

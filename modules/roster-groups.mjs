@@ -6,13 +6,15 @@ export function createRosterGroups({
   function rosterFlightDigits(v){
     const s=cleanPrefix(v);
     let m=s.match(/^3O(\d+)$/i);if(m)return m[1];
-    const prefix=cleanPrefix(appSettings().flightPrefix||'');
+    const prefix=cleanPrefix(appSettings().airline||'');
     if(prefix&&s.startsWith(prefix)&&/^\d+$/.test(s.slice(prefix.length)))return s.slice(prefix.length);
     m=s.match(/(\d+)$/);return m?m[1]:s;
   }
   function rosterFlightLabel(v){
+    const prefix=cleanPrefix(appSettings().airline||'');
+    const full=cleanPrefix(v);
+    if(/^[A-Z0-9]*[A-Z][A-Z0-9]*$/.test(full)&&!/^3O\d+$/i.test(full))return upper(v);
     const d=rosterFlightDigits(v);
-    const prefix=cleanPrefix(appSettings().flightPrefix||'');
     return /^\d+$/.test(d)?(prefix?prefix+d:d):upper(v);
   }
   function rosterSectorKey(r){
