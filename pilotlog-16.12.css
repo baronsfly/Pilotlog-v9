@@ -1613,3 +1613,6 @@ input.mobile-wake{background:transparent;border:0;color:inherit;text-align:cente
 #flightForm #customFunctionDuration{max-width:125px}
 #paySettingsForm .custom-pay-rule{padding:10px 0;border-bottom:1px solid var(--line)}
 #paySettingsForm .custom-pay-rule .pay-fixed-row{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:6px}
+
+#payrollConfigurator .night-options{display:flex;flex-wrap:wrap;gap:6px}
+#payrollConfigurator .night-options button{width:auto;max-width:100%;white-space:normal;text-align:left;padding:8px 12px}

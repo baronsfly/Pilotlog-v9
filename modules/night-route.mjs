@@ -24,3 +24,7 @@ export function nightRouteMinutes(start,end,dep,arr,step=2){
   for(let m=0;m<total;m+=step){const chunk=Math.min(step,total-m),f=(m+chunk/2)/total,p=gcPoint(dep,arr,f),t=new Date(start.getTime()+(m+chunk/2)*60000);if(sunAltitude(t,p.lat,p.lon)<-6)night+=chunk}
   return night;
 }
+
+export function nightAtAirport(instant,port){
+  return !!instant&&!!port&&sunAltitude(instant,port.lat,port.lon)<-6;
+}

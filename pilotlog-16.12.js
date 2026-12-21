@@ -22,7 +22,7 @@ import {createDutySessions,zuluDate,reportDate,dateAtOrAfter,dutyActivityStart,a
 import {createWeeklyRest} from './modules/weekly-rest.mjs';
 import {createFtlLimits} from './modules/ftl-limits.mjs';
 import {createRosterGroups} from './modules/roster-groups.mjs';
-import {sunAltitude,nightRouteMinutes} from './modules/night-route.mjs';
+import {nightAtAirport,nightRouteMinutes} from './modules/night-route.mjs';
 import {createCoreRecords,createCoreActivityWriter} from './modules/core-records.mjs';
 import {createAerolineRoster} from './modules/aeroline-roster.mjs';
 import {createEasaExport} from './modules/easa-export.mjs';
@@ -89,7 +89,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0056'; // stamped by scripts/build.mjs
+const BUILD_ID='0057'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -956,7 +956,7 @@ async function calcNightForForm(){
     updateEntryFieldTools();
     $('nightStatus').textContent='Night Time (astronomical): enter valid From/To and OUT/IN.';return 0;
   }
-  const start=zuluDate(date,out),end=endZuluDate(date,out,inn),night=nightRouteMinutes(start,end,dep,arr),depNight=!!start&&sunAltitude(start,dep.lat,dep.lon)<-6,arrNight=!!end&&sunAltitude(end,arr.lat,arr.lon)<-6;
+  const start=zuluDate(date,out),end=endZuluDate(date,out,inn),night=nightRouteMinutes(start,end,dep,arr),depNight=nightAtAirport(start,dep),arrNight=nightAtAirport(end,arr);
   if(!formTimeOverrides.night&&timeGroupSettings().night.autoSync)setDurationPicker($('night'),night);
   applyPfCounts(depNight,arrNight);
   updateEntryFieldTools();
@@ -2940,7 +2940,7 @@ function universalConfig(){
     }
     if(cfg.variable.distance.enabled)Object.assign(cfg.variable.posDistance,{enabled:true,target:'flight'});
   }
-  cfg.nightPay=nightSettings(cfg.nightPay,creditHoursSettingsFrom(appSettings().creditHours).companyNight);
+  cfg.nightPay=nightSettings(raw?.nightPay,creditHoursSettingsFrom(appSettings().creditHours).companyNight);
   return cfg;
 }
 function saveUniversalConfig(config){
@@ -3318,6 +3318,38 @@ function parkPayrollStepFields(){
   const credit=$('creditHoursForm'),creditPark=$('payCreditPark');
   if(credit&&creditPark&&credit.parentElement!==creditPark)creditPark.appendChild(credit);
 }
+
+function nightCodes(n){
+  return String(n[n.scope]||'').toUpperCase().split(/[,;\s]+/).filter(Boolean);
+}
+function nightRegion(code,lang=navigator.language){
+  try{return new Intl.DisplayNames([lang],{type:'region'}).of(code)||code}catch{return code}
+}
+function nightPicker(n){
+  if(!['countries','airports'].includes(n.scope))return '';
+  const countries=n.scope==='countries';
+  const chips=nightCodes(n).map(code=>'<button type="button" class="secondary" data-night-remove="'+esc(code)+'">'+esc(countries?nightRegion(code):code)+' ×</button>').join('');
+  return '<div class="night-options">'+chips+'</div><label>'+(countries?'Countries':'Airports')+
+    '<input type="search" id="nightSearch" autocomplete="off" placeholder="'+(countries?'Morocco, Italy…':'City, airport, IATA or ICAO')+'"></label><div id="nightResults" class="night-options"></div>';
+}
+function nightSearchResults(n,query){
+  const fold=v=>v.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const q=fold(query.trim());
+  if(!q)return '';
+  const countries=n.scope==='countries',seen=new Set(nightCodes(n)),hits=[];
+  for(const port of Object.values(airportIndex)){
+    const code=countries?port.country:port.iata||port.icao;
+    if(!code||seen.has(code))continue;
+    seen.add(code);
+    const name=countries?nightRegion(code):[port.iata,port.icao,port.city,port.name].filter(Boolean).join(' · ');
+    const search=countries?[code,name,nightRegion(code,'en')].join(' '):name;
+    if(!fold(search).includes(q))continue;
+    const exact=(countries?[code]:[code,port.icao]).some(v=>v&&fold(v)===q);
+    hits.push({code,name,exact});
+  }
+  return hits.sort((a,b)=>b.exact-a.exact||a.name.localeCompare(b.name)).slice(0,8)
+    .map(({code,name})=>'<button type="button" class="secondary" data-night-add="'+esc(code)+'">'+esc(name)+'</button>').join('')||'No matches';
+}
 function renderPayrollConfigurator(){
   const box=$('payrollConfigurator');if(!box)return;
   parkPayrollStepFields();
@@ -3384,10 +3416,7 @@ function renderPayrollConfigurator(){
     body+=payBy('air','Air Time Pay',transform('air'))+payBy('duty','Duty Pay',transform('duty'))+payBy('distance','Distance Pay',distanceOptions)+payBy('sector','Sector Pay');
   }
   if(step.id==='functions'){
-    cfg.nightPay=nightSettings(cfg.nightPay,creditHoursSettingsFrom(appSettings().creditHours).companyNight);
     const remBases=[['perHour','Per Hour'],['perSector','Per Sector'],['perSession','Per Session'],['perDay','Per Day'],['perDuty','Per Duty']];
-    const nightAmountBases=[['fixedAmount','Fixed amount'],['actualNightHours','Actual Night Hours'],['scheduledNightHours','Scheduled Night Hours'],['nightCreditHours','Night Credit Hours']];
-    const nightCreditBases=[['actualNightHours','Actual Night Hours'],['scheduledNightHours','Scheduled Night Hours'],['nightCreditHours','Night Credit Hours']];
     const custom=cfg.additionalVariable.custom;
     const customRule=(key,title)=>{
       const rule=custom[key],path='additionalVariable.custom.'+key;
@@ -3411,22 +3440,19 @@ function renderPayrollConfigurator(){
     const night=cfg.nightPay;
     const nightOn=night.enabled;
     const chooseNight=(key,label,options)=>`<label>${label}<select data-pay-path="nightPay.${key}">${options.map(([id,text])=>`<option value="${id}"${night[key]===id?' selected':''}>${text}</option>`).join('')}</select></label>`;
-    const calendar=night.windows||[];
-    const windowFields=calendar.map((w,i)=>{
-      const root='nightPay.windows.'+i;
-      const clock=(key,label)=>`<label>${label}<input type="time" data-pay-path="${root}.${key}" value="${esc(w[key]||'')}"></label>`;
-      return `<div class="pay-fixed-row">${clock('from','From')}${clock('to','To')}${w.entry||!night.creditHours?.enabled?num(root+'.percent',w.entry?'Entry credit %':'Payroll credit %',w.percent):''}</div>
-        ${calendar.length>1?`<button type="button" class="secondary" data-drop-window="${i}">Remove window</button>`:''}`;
-    }).join('');
-    const nightBody=`<div class="pay-block">${check('nightPay.enabled','Night Duty',nightOn)}${nightOn?`
-      ${chooseNight('tzRef','Time Zone Reference',[['utcOffset','Fixed UTC Offset'],['departure','Departure Airport'],['arrival','Arrival Airport']])}
-      ${night.tzRef==='utcOffset'?num('nightPay.utcOffset','UTC Offset',night.utcOffset):''}
-      ${chooseNight('applicationRule','Application Rule',[['timeWithin','Time Within Window'],['departureWithin','Departure Within Window'],['arrivalWithin','Arrival Within Window']])}
-      ${chooseNight('scope','Applicable to departures from',[['all','All Airports'],['countries','Selected Countries'],['airports','Selected Airports']])}
-      ${['countries','airports'].includes(night.scope)?`<label>${night.scope==='airports'?'Airports':'Countries'}<input data-pay-path="nightPay.${night.scope}" value="${esc(night[night.scope]||'')}"></label>`:''}
-      ${check('nightPay.includeReturnSector','Include Return Sector',night.includeReturnSector)}
-      ${windowFields}<button type="button" class="secondary" data-add-window>Add window</button>
-      ${modeEditor('nightPay',night,{amount:'Amount',credit:'Credit Hours',percentage:'Percentage of base'},nightAmountBases,{creditBases:nightCreditBases})}`:''}</div>`;
+    const clock=(key,label)=>'<label>'+label+'<input type="time" data-pay-path="nightPay.'+key+'" value="'+esc(night[key]||'')+'"></label>';
+    const nightBody='<div class="pay-block">'+check('nightPay.enabled','Night Duty',nightOn)+(nightOn?
+      chooseNight('definition','Night Definition',[['window','Time Window'],['astronomical','Astronomical Night']])+
+      (night.definition==='window'?
+        '<div class="pay-fixed-row">'+clock('from','From')+clock('to','To')+'</div>'+
+        chooseNight('tzRef','Time Zone Reference',[['utcOffset','Fixed UTC Offset'],['departure','Departure Airport'],['arrival','Arrival Airport']])+
+        (night.tzRef==='utcOffset'?num('nightPay.utcOffset','UTC Offset',esc(String(night.utcOffset??""))):''):'')+
+      chooseNight('applicationRule','Application Rule',[['timeWithin','Time Within Night'],['departureWithin','Departure at Night'],['arrivalWithin','Arrival at Night']])+
+      chooseNight('scope','Applicable To',[['all','All Airports'],['countries','Selected Countries'],['airports','Selected Airports']])+
+      nightPicker(night)+check('nightPay.includeReturnSector','Include Return Sector',night.includeReturnSector)+
+      chooseNight('paidBy','Paid By',[...(!night.paidBy?[['','Choose payment']]:[]),['amount','Amount'],['hours','Hours']])+
+      (night.paidBy==='amount'?num('nightPay.amount','Amount',esc(String(night.amount??""))):night.paidBy==='hours'?num('nightPay.percent','Percentage %',esc(String(night.percent??""))):'')
+      :'')+'</div>';
     const holiday=cfg.holidayDuty;
     const holidayOn=holiday.enabled||holiday.amount?.enabled;
     const holidayBody=`<div class="pay-block"><div class="pay-fixed-row">${check('holidayDuty.enabled','Work During Holiday',holidayOn)}</div>${holidayOn?`<p class="hint">Amount only. Enter holiday dates (YYYY-MM-DD, comma-separated). Historical credit already recorded is kept.</p><label>Holiday dates<input data-pay-path="holidayDuty.datesText" value="${esc((holiday.dates||[]).join(', '))}" placeholder="2026-01-01, 2026-05-01"></label>${modeEditor('holidayDuty',{...holiday,creditHours:{...holiday.creditHours,enabled:false},percentage:{...holiday.percentage,enabled:false}},{amount:'Amount',credit:'Credit Hours',percentage:'Percentage'},remBases)}`:''}</div>`;
@@ -6815,7 +6841,6 @@ function creditHoursFromForm(){
   const box=id=>({basis:value(`${id}-basis`),percent:value(`${id}-percent`),fixed:value(`${id}-fixed`)});
   return creditHoursSettingsFrom({
     flight:{basis:value('chFlightBasis'),rounding:on('chFlightRounding'),direction:value('chFlightDirection'),minutes:value('chFlightMinutes')},
-    companyNight:creditHoursSettingsFrom(appSettings().creditHours).companyNight,
     simulator:previous.simulator,
     positioning:previous.positioning,
     standby:{home:box('chStandbyHome'),airport:box('chStandbyAirport')},
@@ -7329,16 +7354,15 @@ function collectEntry(lockedOverride=null){
 }
 function creditAssignDeps(){
   const pay=universalConfig();
-  return {pay,resolveNm:distanceResolver(pay,airportLookup),zone:code=>airportLookup(code)?.tz,timeSpanMins,canonicalDutyType,groundSubtype:groundDutySubtype,airportCountry:code=>airportIndex[upper(code)]?.country||'',homeBase:configuredHomeBase()};
+  return {pay,airportLookup,nightEndpoint,flightBasis:creditHoursSettings().flight.basis,resolveNm:distanceResolver(pay,airportLookup),zone:code=>airportLookup(code)?.tz,timeSpanMins,canonicalDutyType,groundSubtype:groundDutySubtype,airportCountry:code=>airportIndex[upper(code)]?.country||'',homeBase:configuredHomeBase()};
 }
 function creditHoursSettings(){
-  const cfg=creditHoursSettingsFrom(appSettings().creditHours);
-  const night=paySettings().universal?.nightPay;
-  if(night?.windows){
-    const old=night.windows.find(w=>w.entry);
-    cfg.companyNight={...cfg.companyNight,...night,...old,enabled:!!(old&&night.enabled)};
-  }
-  return cfg;
+  return creditHoursSettingsFrom(appSettings().creditHours);
+}
+function nightEndpoint(row,arrival){
+  if(!row.date||!row.out||(arrival&&!row.in))return false;
+  const instant=arrival?endZuluDate(row.date,row.out,row.in):zuluDate(row.date,row.out);
+  return nightAtAirport(instant,airportLookup(arrival?row.arr:row.dep));
 }
 function creditWriteProtected(row){
   if(!row||row.locked)return true;
@@ -8429,13 +8453,16 @@ document.addEventListener('DOMContentLoaded',async()=>{
     if(goto){capturePayrollDraft();payrollStep=Number(goto.dataset.payGoto)||0;renderPayrollConfigurator();return}
     const nav=event.target.closest('[data-pay-nav]');
     if(nav){capturePayrollDraft();payrollStep+=Number(nav.dataset.payNav);renderPayrollConfigurator();return}
-    const windowAction=event.target.closest('[data-add-window],[data-drop-window]');
-    if(windowAction){
+    const option=event.target.closest('[data-night-add],[data-night-remove]');
+    if(option){
       capturePayrollDraft();
-      const windows=payrollDraft.nightPay.windows;
-      if(windowAction.hasAttribute('data-add-window'))windows.push({from:'',to:'',percent:'',entry:false});
-      else if(windows.length>1)windows.splice(Number(windowAction.dataset.dropWindow),1);
-      renderPayrollConfigurator();return;
+      const n=payrollDraft.nightPay,codes=new Set(nightCodes(n));
+      if(option.dataset.nightAdd)codes.add(option.dataset.nightAdd);
+      else codes.delete(option.dataset.nightRemove);
+      n[n.scope]=[...codes].join(',');
+      renderPayrollConfigurator();
+      if(option.dataset.nightAdd)$('nightSearch')?.focus();
+      return;
     }
     const addAirport=event.target.closest('[data-pay-add-airport]');
     if(addAirport){capturePayrollDraft();payrollDraft.airportAllowance.rules=payrollDraft.airportAllowance.rules||[];payrollDraft.airportAllowance.rules.push({icao:'',basis:'both',amount:'',percent:'',taxPct:''});renderPayrollConfigurator();return}
@@ -8447,13 +8474,17 @@ document.addEventListener('DOMContentLoaded',async()=>{
     if(!remove)return;capturePayrollDraft();const key=remove.dataset.payRemoveTier;payrollDraft.variable[key].tiers.splice(Number(remove.dataset.tierIndex),1);payrollDraft.variable[key].tierCount=Math.max(1,(payrollDraft.variable[key].tiers||[]).length);renderPayrollConfigurator();
   });
   $('payrollConfigurator')?.addEventListener('change',event=>{if(!event.target.matches('[data-pay-reveal],select[data-pay-path]'))return;capturePayrollDraft();renderPayrollConfigurator()});
-  $('payrollConfigurator')?.addEventListener('input',event=>{if(!$('payFixedTotal')||event.target.matches('[data-pay-reveal]'))return;capturePayrollDraft();const preview=projectUniversalPayroll({config:payrollDraft,viewMonth:monthNow(),factsByMonth:{}});$('payFixedTotal').innerHTML=`<b>Total Fixed Salary ${money(preview.fixedTotal)} ${esc(preview.currency)}</b>`});
+  $('payrollConfigurator')?.addEventListener('input',event=>{
+    if(event.target.id==='nightSearch'){
+      $('nightResults').innerHTML=nightSearchResults((payrollDraft||universalConfig()).nightPay,event.target.value);
+      return;
+    }
+    if(!$('payFixedTotal')||event.target.matches('[data-pay-reveal]'))return;capturePayrollDraft();const preview=projectUniversalPayroll({config:payrollDraft,viewMonth:monthNow(),factsByMonth:{}});$('payFixedTotal').innerHTML=`<b>Total Fixed Salary ${money(preview.fixedTotal)} ${esc(preview.currency)}</b>`});
   $('payrollConfigExport')?.addEventListener('click',()=>{
     capturePayrollDraft();
     const includeFixedAmounts=$('nexapayIncludeFixed')?$('nexapayIncludeFixed').checked:confirm('Include Fixed Salary amounts and Seniority values in the export?');
     const includeTaxRates=$('nexapayIncludeTax')?$('nexapayIncludeTax').checked:confirm('Include personal Tax Rates (including nested tiers / Layovers)?');
-    const app=appSettings();
-    download(`payroll-${today()}.nexapay`,JSON.stringify(nexapayDocument(payrollDraft,{includeFixedAmounts,includeTaxRates,appNight:{nightStart:app.nightStart,nightEnd:app.nightEnd,nightPremiumPct:app.nightPremiumPct}}),null,2),'application/json');
+    download(`payroll-${today()}.nexapay`,JSON.stringify(nexapayDocument(payrollDraft,{includeFixedAmounts,includeTaxRates}),null,2),'application/json');
   });
   $('payrollConfigImport')?.addEventListener('change',async event=>{
     const file=event.target.files?.[0];event.target.value='';

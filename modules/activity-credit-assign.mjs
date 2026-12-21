@@ -158,13 +158,6 @@ function normalizeFlightBasis(basis){
   return id;
 }
 
-// Only previously configured entry premiums can alter the stored credit.
-function entryNightFraction(entry,night,deps){
-  if(!night.enabled||!Number.isFinite(Number(night.percent)))return 0;
-  if(!night.from&&!night.to)return nightScope(entry,night,deps)?1:0;
-  return nightAllocation(entry,{...night,windows:[night]},deps).shares[0];
-}
-
 export function standbyKindFromEntry(entry){
   const explicit=String(entry?.standbyType||'').toLowerCase();
   if(explicit==='home'||explicit==='airport')return explicit;
@@ -199,30 +192,41 @@ export function trainingRule(row,pay,subtype){
 }
 
 // The contractual clock is independent of the astronomical logbook clock.
-export function nightSettings(box,legacy){
-  if(Array.isArray(box.windows))return box;
-  const old=legacy?.enabled;
-  return {...box,enabled:!!(old||box.enabled||box.amount?.enabled||box.creditHours?.enabled||box.percentage?.enabled),
-    tzRef:legacy?.tzRef||'utcOffset',utcOffset:legacy?.utcOffset??0,
-    scope:legacy?.scope||'all',airports:legacy?.airports||'',countries:legacy?.countries||'',
-    applicationRule:legacy?.applicationRule||'timeWithin',includeReturnSector:!!legacy?.includeReturnSector,
-    windows:[{from:legacy?.from||'',to:legacy?.to||'',percent:old?legacy.percent:'',entry:!!old}]};
+export function nightSettings(raw={},legacy={}){
+  const box=raw||{};
+  const modern=Object.hasOwn(box,'paidBy');
+  const windows=box.windows||[];
+  const old=windows.length?windows[0]:legacy;
+  const credit=box.creditHours||{},cash=box.amount||{};
+  const coeff=credit.coefficient!==''&&credit.coefficient!=null?credit.coefficient:credit.rate;
+  const ambiguous=windows.length>1||box.percentage?.enabled||
+    (cash.enabled&&(cash.basis!=='fixedAmount'||credit.enabled||Number(old.percent)>0));
+  const enabled=modern||windows.length?!!box.enabled:!!(box.enabled||legacy.enabled||cash.enabled||credit.enabled||box.percentage?.enabled);
+  return {
+    enabled,definition:box.definition==='astronomical'?'astronomical':'window',
+    paidBy:modern?box.paidBy:ambiguous?'':cash.enabled?'amount':'hours',
+    amount:modern?box.amount??'':cash.basis==='fixedAmount'?cash.rate??'':'',
+    percent:modern?box.percent??'':ambiguous?'':credit.enabled&&coeff!=null&&coeff!==''?Number(coeff)*100:old.percent??'',
+    from:modern?box.from||'':windows.length>1?'':old.from||'',
+    to:modern?box.to||'':windows.length>1?'':old.to||'',
+    tzRef:box.tzRef||legacy.tzRef||'utcOffset',utcOffset:box.utcOffset??legacy.utcOffset??0,
+    scope:box.scope||legacy.scope||'all',airports:box.airports??legacy.airports??'',countries:box.countries??legacy.countries??'',
+    applicationRule:box.applicationRule||legacy.applicationRule||'timeWithin',
+    includeReturnSector:!!(box.includeReturnSector??legacy.includeReturnSector)
+  };
 }
 
 export function rejectNightWindows(night){
   if(!night?.enabled)return '';
+  if(!['hours','amount'].includes(night.paidBy))return 'Select Amount or Hours for Night Duty.';
+  const value=night.paidBy==='hours'?night.percent:night.amount;
+  if(value==null||value===''||!Number.isFinite(Number(value))||Number(value)<0)
+    return night.paidBy==='hours'?'Enter the Night Duty percentage.':'Enter the Night Duty amount.';
+  if(['countries','airports'].includes(night.scope)&&!listCodes(night[night.scope]).length)
+    return night.scope==='countries'?'Select a country.':'Select an airport.';
+  if(night.definition==='astronomical')return '';
   if(night.tzRef==='utcOffset'&&(!Number.isFinite(Number(night.utcOffset))||Number(night.utcOffset)<-12||Number(night.utcOffset)>14))return 'Check the Night Duty UTC offset.';
-  const seen=new Set();
-  for(const w of night.windows||[]){
-    if(!w.from&&!w.to&&night.windows.length===1&&w.entry)continue;
-    const span=departureWindowMinutes(w.from,w.to);
-    if(!span||span<240)return 'Each Night Duty window must cover at least 4 hours.';
-    for(let i=0;i<span;i++){
-      const minute=(clockMinute(w.from)+i)%1440;
-      if(seen.has(minute))return 'Night Duty windows must not overlap.';
-      seen.add(minute);
-    }
-  }
+  if(!(departureWindowMinutes(night.from,night.to)>=240))return 'Night Duty must cover at least 4 hours.';
   return '';
 }
 
@@ -247,55 +251,68 @@ function nightClock(row,night,deps){
   }catch{return null}
 }
 function nightScope(row,night,deps){
-  const applies=code=>night.scope==='airports'?listCodes(night.airports).includes(String(code||'').toUpperCase()):
-    night.scope==='countries'?listCodes(night.countries).includes(String(deps.airportCountry?.(code)||'').toUpperCase()):true;
+  if(!night.scope||night.scope==='all')return true;
+  const codes=listCodes(night[night.scope]);
+  const applies=code=>{
+    const port=deps.airportLookup?.(code);
+    const aliases=night.scope==='countries'?[port?.country||deps.airportCountry?.(code)]:[code,port?.iata,port?.icao];
+    return aliases.some(value=>value&&codes.includes(String(value).toUpperCase()));
+  };
   return applies(row.dep)||(night.includeReturnSector&&applies(row.arr));
 }
-function nightParts(row,night,deps,actual){
-  const start=clockMinute(actual?row.out:row.schedOut),end=clockMinute(actual?row.in:row.schedIn);
-  const result=night.windows.map(()=>0);
-  if(start==null||end==null||!nightScope(row,night,deps))return result;
-  const span=(end-start+1440)%1440;
-  const local=nightClock(row,night,deps);
-  if(!local||!span)return result;
-  const windows=night.windows.map(w=>[clockMinute(w.from),clockMinute(w.to)]);
-  function add(m,n){
-    const t=local(m);
-    const i=windows.findIndex(([a,b])=>a!=null&&b!=null&&(a<b?t>=a&&t<b:t>=a||t<b));
-    if(i>=0)result[i]+=n;
-  }
-  if(night.applicationRule==='departureWithin')add(start,span);
-  else if(night.applicationRule==='arrivalWithin')add(start+span,span);
-  else for(let i=0;i<span;i++)add(start+i,1);
-  return result;
+
+function flightInterval(row,deps){
+  const source=row.payContributions?.find(item=>item.method==='time')?.source||
+    timeFields[normalizeFlightBasis(deps.flightBasis)];
+  const pair=sourceClocks[source];
+  if(pair&&source!=='totalDuty')return pair;
+  return row.out&&row.in?sourceClocks.block:sourceClocks.schedBlock;
 }
 
-function nightAllocation(row,night,deps){
-  const actual=nightParts(row,night,deps,true),scheduled=nightParts(row,night,deps,false);
-  const flown=clockMinute(row.out)!=null&&clockMinute(row.in)!=null;
-  const duration=deps.timeSpanMins(flown?row.out:row.schedOut,flown?row.in:row.schedIn);
-  const shares=(flown?actual:scheduled).map(minutes=>duration>0?minutes/duration:0);
-  return {actual,scheduled,shares};
+function nightShare(row,night,deps){
+  if(!nightScope(row,night,deps))return 0;
+  const rule=night.applicationRule;
+  if(night.definition==='astronomical'){
+    if(rule!=='timeWithin')return deps.nightEndpoint?.(row,rule==='arrivalWithin')?1:0;
+    const minutes=readNumber(row.night);
+    const block=deps.timeSpanMins(row.out,row.in)||readNumber(row.block)||readNumber(row.totalFlightTime);
+    return block>0&&minutes>0?Math.min(1,minutes/block):0;
+  }
+  const [a,b]=flightInterval(row,deps);
+  const start=clockMinute(row[a]),end=clockMinute(row[b]);
+  const from=clockMinute(night.from),to=clockMinute(night.to);
+  if(start==null||end==null||from==null||to==null||start===end)return 0;
+  const local=nightClock(row,night,deps);
+  if(!local)return 0;
+  const span=(end-start+1440)%1440;
+  const inside=m=>{const t=local(m);return from<to?t>=from&&t<to:t>=from||t<to};
+  if(rule==='departureWithin')return inside(start)?1:0;
+  if(rule==='arrivalWithin')return inside(start+span)?1:0;
+  let minutes=0;
+  for(let i=0;i<span;i++)if(inside(start+i))minutes++;
+  return minutes/span;
 }
 
 export function nightDutyFacts(flights,night,deps){
-  const totals={nightHours:0,scheduledNightHours:0,nightCreditHours:0,nightBonus:0};
-  if(!night?.enabled||!night.windows?.length)return totals;
+  const result={nightEligible:false,nightBonus:0};
+  if(!night?.enabled||rejectNightWindows(night))return result;
   for(const row of flights){
-    const {actual,scheduled,shares}=nightAllocation(row,night,deps);
-    for(const [i,w] of night.windows.entries()){
-      totals.nightHours+=actual[i]/60;
-      totals.scheduledNightHours+=scheduled[i]/60;
-      if(!shares[i])continue;
-      const credit=(Number(primaryMinutes(row))||0)*shares[i]/60;
-      totals.nightCreditHours+=credit;
-      if(!w.entry)totals.nightBonus+=credit*(Number(w.percent)||0)/100;
+    const share=nightShare(row,night,deps);
+    if(!share)continue;
+    result.nightEligible=true;
+    if(night.paidBy!=='hours')break;
+    const item=row.payContributions?.find(c=>c.method==='time');
+    // A previously saved uplift remains part of the original flight credit.
+    if(item?.premium?.enabled&&item.minutes!=null&&Number(item.premium.percent)>0){
+      const old=item.premium;
+      if(!old.from&&!old.to?nightScope(row,old,deps):nightShare(row,old,deps)>0)continue;
     }
+    const paid=primaryMinutes(row);
+    if(paid>0)result.nightBonus+=paid*share*Number(night.percent)/6000;
   }
-  return totals;
+  return result;
 }
 
-// Stable method IDs also identify the independent monthly accumulators.
 const tierIds={posTime:'variable.posTime',posFixed:'variable.posFixed',posDistance:'variable.posDistance',time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
 const methodNames={posTime:'Positioning',time:'Flight',duty:'Duty',air:'Air Time',distance:'Distance',sector:'Sector'};
 const timeFields={scheduledBlock:'schedBlock',actualBlock:'block',airTime:'airTime',duration:'totalDuty',totalDuty:'totalDuty',percentage:'totalDuty',scheduled:'schedBlock',actual:'simulatorTime',fixed:'fixed'};
@@ -390,13 +407,7 @@ function methodsFor(row,settings,deps){
   const primary=primaryRule(row,settings,deps);
   if(pay.paymentTiers.enabled||variable.time.enabled){
     const t=timeContribution('time',primary);
-    if(t){
-      if(flight&&settings.companyNight.enabled&&!trainingRule(row,pay,deps.groundSubtype?.(row))?.basis){
-        const {enabled,percent,scope,countries,airports,from,to,tzRef,utcOffset,applicationRule,includeReturnSector}=settings.companyNight;
-        t.premium={enabled,percent,scope,countries,airports,from,to,tzRef,utcOffset,applicationRule,includeReturnSector};
-      }
-      items.push(t);
-    }
+    if(t)items.push(t);
   }
   if(flight&&variable.air?.enabled)items.push(timeContribution('air',{...variable.air,basis:'airTime'}));
   if(flight){
@@ -418,18 +429,12 @@ export function editedNightFlight(row,previous,settings,deps){
       ['manual','logten'].includes(String(r.fieldSources?.credit||'').toLowerCase()))return null;
   }
   const time=methodsFor(row,settings,deps).find(item=>item.method==='time');
-  if(!time||(!time.premium&&trainingRule(row,deps.pay,deps.groundSubtype?.(row))?.basis))return null;
+  if(!time||night.paidBy!=='hours'||rejectNightWindows(night)||!(Number(night.percent)>0))return null;
   const changed=[...nightKeys,...(sourceClocks[time.source]||[])].some(k=>(row[k]||'')!==(previous[k]||''));
   const editedDuration=(row.manualFields?.[time.source]||row.timeOverrides?.[time.source]||
     readNumber(previous[time.source])!=null)&&readNumber(row[time.source])!==readNumber(previous[time.source]);
   if(!changed&&!editedDuration)return null;
-  const usesCredit=w=>{
-    if(w.entry)return !!time.premium&&Number(w.percent)>0;
-    if(night.creditHours?.enabled)return night.creditHours.basis==='nightCreditHours';
-    return Number(w.percent)>0;
-  };
-  const applies=r=>night.windows.some(w=>usesCredit(w)&&entryNightFraction(r,{...night,...w},deps)>0);
-  if(!applies(row)&&!applies(previous))return null;
+  if(!nightShare(row,night,deps)&&!nightShare(previous,night,deps))return null;
   const updated=bindContributions(row,previous,settings,deps,[time]);
   return primaryMinutes(updated)==null?null:updated;
 }
@@ -503,12 +508,11 @@ export function bindContributions(input,previous,settings,deps,selected=null){
         (item.premium&&nightKeys.some(k=>row[k]!==previous[k]));
       if(changed){
         delete item.minutes;
-        const premium=item.premium&&entryNightFraction(row,item.premium,deps);
-        if(field==='fixed'||item.rounding||item.percent!==undefined||premium){
+        delete item.premium;
+        if(field==='fixed'||item.rounding||item.percent!==undefined){
           let n=item.percent===null?null:value;
           if(n!=null&&item.percent!=null)n=n*item.percent/100;
           if(n!=null&&item.rounding)n=applyRounding(n,item.rounding);
-          if(n!=null&&premium)n*=1+premium*Number(item.premium.percent)/100;
           item.minutes=n==null?null:wholeMinutes(n);
         }
       }

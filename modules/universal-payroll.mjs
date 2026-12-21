@@ -1,5 +1,5 @@
 import {formatPayableText} from './layover-quantities.mjs';
-import {monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
+import {nightSettings,rejectNightWindows,monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
 import {normalizeLayoverSettings,layoverPayment,layoverWindowError} from './layover-settings.mjs';
 // Universal payroll. One configuration, one calculation. No airline tax engine and no Core writes.
 // §21 undecided contract rules are not invented: annual settlement, holiday calendars, percentage
@@ -40,7 +40,7 @@ const GROUND_DUTY_PAY=[
 ];
 
 const REMUNERATION_BASES=['perHour','perSector','perSession','perDay','perDuty'];
-const NIGHT_HOUR_BASES=['actualNightHours','scheduledNightHours','nightCreditHours'];
+
 const AIRPORT_BASES=['departure','arrival','both'];
 function normalizeAirportBasis(basis){
   if(basis==='takeoff'||basis==='departure')return'departure';
@@ -101,7 +101,7 @@ export function defaultUniversalConfig(){
     standbyPay:amountCreditBox({basis:'perHour'}),
     standbyPayHome:amountCreditBox({basis:'perHour'}),
     standbyPayAirport:amountCreditBox({basis:'perHour'}),
-    nightPay:multiModeBox({basis:'actualNightHours',creditBasis:'actualNightHours'}),
+    nightPay:nightSettings(),
     holidayDuty:{...multiModeBox({basis:'perDay'}),dates:[]},
     callFromDayOff:multiModeBox({basis:'perDay'}),
     airportAllowance:{enabled:false,rules:[]},
@@ -249,7 +249,7 @@ export function normalizeConfig(raw){
   const standbyPay=normalizeMultiMode(base.standbyPay,src.standbyPay);
   const standbyPayHome=normalizeMultiMode(base.standbyPayHome,src.standbyPayHome||(!src.standbyPayHome&&src.standbyPay?src.standbyPay:undefined));
   const standbyPayAirport=normalizeMultiMode(base.standbyPayAirport,src.standbyPayAirport||(!src.standbyPayAirport&&src.standbyPay?src.standbyPay:undefined));
-  const nightPay=normalizeMultiMode(base.nightPay,src.nightPay);
+  const nightPay=nightSettings(src.nightPay);
   const holidayDuty=normalizeMultiMode(base.holidayDuty,src.holidayDuty);
   holidayDuty.dates=Array.isArray(src.holidayDuty?.dates)?src.holidayDuty.dates.map(String):[];
   const callFromDayOff=normalizeMultiMode(base.callFromDayOff,src.callFromDayOff);
@@ -1004,63 +1004,18 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
     });
   }
 
-  // Night Duty — modes: fixed amount, % of selectable bases (basic/fixed), actual night hours (not %-only).
+  // Night eligibility and flight-weighted hours come only from nightDutyFacts.
   let nightBonus=0;
-  if(cfg.nightPay.enabled && (facts.nightHours>0||facts.scheduledNightHours>0||facts.nightCreditHours>0)){
-    if(!cfg.nightPay.creditHours?.enabled&&facts.nightBonus>0){
+  if(cfg.nightPay.enabled&&facts.nightEligible){
+    if(cfg.nightPay.paidBy==='amount'){
+      const amount=roundMoney(numberOrZero(cfg.nightPay.amount));
+      lines.push({id:'night-amount',name:'Night Duty',kind:'variable',quantity:'fixed',
+        amount,tax:0,taxPct:0,basis:'fixedAmount'});
+    }else if(cfg.nightPay.paidBy==='hours'&&facts.nightBonus>0){
       nightBonus=facts.nightBonus;
       bonusCreditHours+=nightBonus;
-      lines.push(withQuantityMeta({id:'night-credit',name:'Night Duty credit',kind:'credit',amount:0,tax:0,taxPct:0,creditHours:nightBonus},durationQuantity(nightBonus)));
-    }
-    const nightModes={...cfg.nightPay,enabled:true};
-    const nightQty=(basis)=>{
-      if(basis==='actualNightHours')return facts.nightHours;
-      if(basis==='scheduledNightHours')return facts.scheduledNightHours;
-      if(basis==='nightCreditHours')return facts.nightCreditHours;
-      return facts.nightHours;
-    };
-    if(nightModes.amount?.enabled){
-      const basis=nightModes.amount.basis||'actualNightHours';
-      const taxPct=numberOrZero(nightModes.amount.taxPct);
-      if(basis==='fixedAmount'){
-        // Lump-sum night compensation (independent of hours).
-        const amount=roundMoney(numberOrZero(nightModes.amount.rate));
-        lines.push({id:'night-amount',name:'Night Duty',kind:'variable',quantity:'fixed',amount,taxPct,tax:roundMoney(amount*taxPct/100),basis});
-      }else{
-        const qty=nightQty(basis);
-        if(qty==null){
-          lines.push({id:'night-amount',name:'Night Duty amount',kind:'variable',quantity:'missing',amount:0,taxPct:0,tax:0,disabledReason:'missing_basis_data',basis});
-        }else{
-          const amount=roundMoney(Number(qty)*numberOrZero(nightModes.amount.rate));
-          lines.push(withQuantityMeta({id:'night-amount',name:'Night Duty',kind:'variable',amount,taxPct,tax:roundMoney(amount*taxPct/100),basis},durationQuantity(qty)));
-        }
-      }
-    }
-    if(nightModes.creditHours?.enabled){
-      const basis=nightModes.creditHours.basis||'actualNightHours';
-      const qty=nightQty(basis);
-      if(qty==null){
-        lines.push({id:'night-credit',name:'Night Duty credit',kind:'credit',quantity:'missing',amount:0,taxPct:0,tax:0,disabledReason:'missing_basis_data'});
-      }else{
-        const coeff=numberOrZero(nightModes.creditHours.coefficient!==''&&nightModes.creditHours.coefficient!=null?nightModes.creditHours.coefficient:(nightModes.creditHours.rate!==''&&nightModes.creditHours.rate!=null?nightModes.creditHours.rate:1));
-        const hours=Number(qty)*coeff;
-        nightBonus=hours;
-        bonusCreditHours+=hours;
-        lines.push(withQuantityMeta({id:'night-credit',name:'Night Duty credit',kind:'credit',amount:0,taxPct:0,tax:0,creditHours:hours,basis},durationQuantity(hours)));
-      }
-    }
-    if(nightModes.percentage?.enabled){
-      const baseKey=String(nightModes.percentage.base||'');
-      if(!baseKey){
-        lines.push({id:'night-percentage',name:'Night Duty percentage',kind:'info',quantity:'base undecided (§21)',amount:0,taxPct:0,tax:0,disabledReason:'percentage_base_undecided'});
-      }else{
-        // Selectable bases already offered in UI: Basic Salary or Fixed Salary (no new §21 bases).
-        const pctBase=salaryBase(baseKey);
-        if(pctBase==null)notes.push('Night Duty: Basic Salary is missing.');
-        const amount=roundMoney(pctBase*numberOrZero(nightModes.percentage.rate)/100);
-        const taxPct=numberOrZero(nightModes.percentage.taxPct);
-        lines.push({id:'night-percentage',name:'Night Duty percentage',kind:'variable',quantity:`${numberOrZero(nightModes.percentage.rate)}%`,amount,taxPct,tax:roundMoney(amount*taxPct/100),basis:baseKey});
-      }
+      lines.push(withQuantityMeta({id:'night-credit',name:'Night Duty credit',kind:'credit',
+        amount:0,tax:0,taxPct:0,creditHours:nightBonus},durationQuantity(nightBonus)));
     }
   }
 
@@ -1288,15 +1243,7 @@ export function nexapayDocument(config,options={}){
     }
   };
   walk(clone);
-  // Contractual night window may be attached by caller under meta.appNight; never dump personal profile.
   const meta={};
-  if(options.appNight&&typeof options.appNight==='object'){
-    meta.nightWindow={
-      nightStart:options.appNight.nightStart||'',
-      nightEnd:options.appNight.nightEnd||'',
-      nightPremiumPct:options.appNight.nightPremiumPct??''
-    };
-  }
   return {type:'nexapay',version:2,config:clone,privacy:{includeFixedAmounts,includeTaxRates},meta};
 }
 
@@ -1330,6 +1277,7 @@ export function mergeNexapayImport(current,imported,privacy={}){
     for(const [key,rule] of Object.entries(inc.additionalVariable.custom)){
       inc.additionalVariable.custom[key]=mergePreserve(cur.additionalVariable.custom[key],rule,!includeFixedAmounts,!includeTaxRates);
     }
+    inc.nightPay=mergePreserve(cur.nightPay,inc.nightPay,!includeFixedAmounts,false);
     inc.fixed.tiers=inc.fixed.tiers.map((tier,i)=>mergePreserve(cur.fixed.tiers[i]||{},tier,!includeFixedAmounts,!includeTaxRates));
     if(!includeFixedAmounts&&(inc.fixed.seniorityPercent.rate===''||inc.fixed.seniorityPercent.rate==null)){
       inc.fixed.seniorityPercent.rate=cur.fixed.seniorityPercent.rate;
@@ -1867,7 +1815,8 @@ export function validateUniversalConfig(config){
 
     }
   }
-  if(cfg.nightPay.enabled&&cfg.nightPay.percentage?.enabled&&!cfg.nightPay.percentage.base)errors.push('Night Duty: select a percentage base.');
+  const nightError=rejectNightWindows(cfg.nightPay);
+  if(nightError)errors.push(nightError);
   for(const role of ['trainingVariable','traineeVariable']){
     if(role==='trainingVariable'&&!cfg.profile.functions.training)continue;
     for(const act of TRAINING_ACTIVITIES){
