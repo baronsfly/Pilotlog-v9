@@ -293,24 +293,46 @@ function nightShare(row,night,deps){
   return minutes/span;
 }
 
-export function nightDutyFacts(flights,night,deps){
-  const result={nightEligible:false,nightBonus:0};
-  if(!night?.enabled||rejectNightWindows(night))return result;
-  for(const row of flights){
-    const share=nightShare(row,night,deps);
-    if(!share)continue;
-    result.nightEligible=true;
-    if(night.paidBy!=='hours')break;
-    const item=row.payContributions?.find(c=>c.method==='time');
-    // A previously saved uplift remains part of the original flight credit.
-    if(item?.premium?.enabled&&item.minutes!=null&&Number(item.premium.percent)>0){
-      const old=item.premium;
-      if(!old.from&&!old.to?nightScope(row,old,deps):nightShare(row,old,deps)>0)continue;
-    }
-    const paid=primaryMinutes(row);
-    if(paid>0)result.nightBonus+=paid*share*Number(night.percent)/6000;
+// Only the Entry engine evaluates eligibility. Missing historical results stay missing.
+function flightNight(row,deps){
+  const rule=deps.pay.nightPay;
+  if(!rule?.enabled||rejectNightWindows(rule))return null;
+  const share=nightShare(row,rule,deps);
+  if(!share)return null;
+  if(rule.paidBy==='amount')return {amount:Number(rule.amount)};
+  const base=primaryMinutes(row);
+  if(!(base>0)||row.payContributions?.some(c=>c.method==='time'&&c.premium?.enabled))return null;
+  return {minutes:wholeMinutes(base*share*Number(rule.percent)/100)};
+}
+
+function assignFlightNight(row,previous,deps){
+  if(row.dutyType!=='Flight'){
+    if(row.nightDutyCredit)delete row.nightDutyCredit;
+    return row;
   }
-  return result;
+  const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
+  if(manual)return row;
+  const keys=[...nightKeys,'off','on'];
+  const changed=!previous||previous.dutyType!=='Flight'||
+    keys.some(k=>String(row[k]??'')!==String(previous[k]??''))||
+    ['night','block','airTime','schedBlock'].some(k=>(readNumber(row[k])||0)!==(readNumber(previous[k])||0))||
+    (primaryMinutes(row)||0)!==(primaryMinutes(previous)||0);
+  row.nightDutyCredit=changed?flightNight(row,deps):previous.nightDutyCredit;
+  return row;
+}
+
+export function nightDutyFacts(flights){
+  let minutes=0,nightAmount=0;
+  const seen=new Set();
+  for(const row of flights){
+    if(seen.has(row.id??row))continue;
+    seen.add(row.id??row);
+    const saved=row.nightDutyCredit;
+    if(!saved)continue;
+    minutes+=Number(saved.minutes)||0;
+    if(!nightAmount&&saved.amount>0)nightAmount=saved.amount;
+  }
+  return {nightBonus:minutes/60,nightAmount};
 }
 
 const tierIds={posTime:'variable.posTime',posFixed:'variable.posFixed',posDistance:'variable.posDistance',time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
@@ -345,14 +367,16 @@ export function briefingCredits(groups){
     const minutes=primaryMinutes(entry);
     if(minutes==null)continue;
     creditAvailable=true;
-    creditMinutes+=minutes;
+    creditMinutes+=minutes+(entry.nightDutyCredit?.minutes||0);
   }
   return {creditMinutes,creditAvailable};
 }
 export function creditLabels(row){
-  return (row.payContributions||[]).filter(c=>tierIds[c.method]===c.tierId&&c.minutes!=null).map(c=>({
+  const labels=(row.payContributions||[]).filter(c=>tierIds[c.method]===c.tierId&&c.minutes!=null).map(c=>({
     label:'Credit · '+(c.method==='time'&&row.dutyType!=='Flight'?row.dutyType:methodNames[c.method]),minutes:c.minutes
   }));
+  if(row.nightDutyCredit?.minutes>0)labels.push({label:'Credit Night Duty',minutes:row.nightDutyCredit.minutes});
+  return labels;
 }
 function primaryRule(row,settings,deps){
   const training=trainingRule(row,deps.pay,deps.groundSubtype?.(row));
@@ -434,18 +458,50 @@ export function editedNightFlight(row,previous,settings,deps){
   const editedDuration=(row.manualFields?.[time.source]||row.timeOverrides?.[time.source]||
     readNumber(previous[time.source])!=null)&&readNumber(row[time.source])!==readNumber(previous[time.source]);
   if(!changed&&!editedDuration)return null;
-  if(!nightShare(row,night,deps)&&!nightShare(previous,night,deps))return null;
   const updated=bindContributions(row,previous,settings,deps,[time]);
-  return primaryMinutes(updated)==null?null:updated;
+  return primaryMinutes(updated)==null||(!updated.nightDutyCredit&&!previous.nightDutyCredit)?null:updated;
 }
 
-// Explicit Copy uses only the primary time rule, never other payable methods.
-export function copyCreditMinutes(input,settings,deps){
-  if(input.locked||input.creditImported||input.source==='logten'||trainingRole(input)==='Conflict')return null;
-  const row={...input,credit:null,manualFields:{...input.manualFields,credit:false},fieldSources:{...input.fieldSources,credit:''}};
-  const primary=methodsFor(row,settings,deps).find(item=>item.method==='time'||item.method==='posTime');
-  if(!primary)return null;
-  return primaryMinutes(bindContributions(row,null,settings,deps,[primary]));
+// Explicit Copy uses the current flight rule even if the pay tiers are off.
+export function copyEntryCredit(row,settings,deps){
+  if(row.locked)return null;
+  if(row.dutyType!=='Flight')return {minutes:copyCreditMinutes(row),night:null};
+  const item=timeContribution('time',primaryRule(row,settings,deps));
+  const input={...row,source:'manual',creditImported:false,manualFields:{...row.manualFields,credit:false},
+    fieldSources:{...row.fieldSources,credit:'calculated'},credit:null,payContributions:[]};
+  if(item){
+    const computed=bindContributions(input,null,settings,deps,[item]);
+    const minutes=primaryMinutes(computed);
+    if(minutes>0)return {minutes,night:computed.nightDutyCredit};
+  }
+  const minutes=copyCreditMinutes(row);
+  const source=row.totalFlightTime>0||row.block>0?'block':'schedBlock';
+  const fallback={...input,payContributions:[{method:'time',source,minutes}]};
+  return {minutes,night:minutes>0?flightNight(fallback,deps):null};
+}
+
+// Copy a recorded duration once, independently of payment settings.
+export function copyCreditMinutes(row){
+  if(row.locked||ABSENCE.has(row.dutyType))return null;
+  const sources={
+    Flight:['totalFlightTime','block','schedBlock'],
+    Positioning:['schedBlock','block'],
+    Simulator:['simulatorTime','schedBlock','totalDuty'],
+    Standby:['stbyTime','totalDuty','block'],
+    'Ground Duty':['totalDuty','block']
+  };
+  for(const key of sources[row.dutyType]||['totalDuty','schedBlock']){
+    const minutes=readNumber(row[key]);
+    if(minutes>0)return minutes;
+  }
+  return null;
+}
+
+export function manualCreditContributions(row,items){
+  const separate=row.dutyType==='Positioning'&&items.some(x=>x.method==='posTime');
+  const others=items.filter(x=>x.method!=='time'&&x.method!=='posTime');
+  if(separate)others.push({method:'posTime',tierId:tierIds.posTime,source:'credit',unit:'min'});
+  return others;
 }
 
 // No tier rates or monthly totals are stored on an Entry.
@@ -462,12 +518,7 @@ export function bindContributions(input,previous,settings,deps,selected=null){
     items=[...time,...saved.filter(x=>x.method!=='time')];
   }
   const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
-  if(manual){
-    // A positioning credit on its own tariff must stay out of Flight pay.
-    const separate=row.dutyType==='Positioning'&&row.source==='manual'&&items.some(x=>x.method==='posTime');
-    items=items.filter(x=>x.method!=='time'&&x.method!=='posTime');
-    if(separate)items.push({method:'posTime',tierId:tierIds.posTime,source:'credit',unit:'min'});
-  }
+  if(manual)items=manualCreditContributions(row,items);
 
   const result=[];
   for(const original of items){
@@ -525,7 +576,7 @@ export function bindContributions(input,previous,settings,deps,selected=null){
     row.fieldSources={...row.fieldSources,credit:'calculated'};
   }
   row.payContributions=result;
-  return row;
+  return assignFlightNight(row,previous,deps);
 }
 
 // Only the closing entry supplies payable duty. Do not infer it from clocks or sessions.

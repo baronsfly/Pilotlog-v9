@@ -1,5 +1,5 @@
 import {formatPayableText} from './layover-quantities.mjs';
-import {nightSettings,rejectNightWindows,monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
+import {nightDutyFacts,nightSettings,rejectNightWindows,monthlyContributions,trainingRole,standbyKindFromEntry} from './activity-credit-assign.mjs';
 import {normalizeLayoverSettings,layoverPayment,layoverWindowError} from './layover-settings.mjs';
 // Universal payroll. One configuration, one calculation. No airline tax engine and no Core writes.
 // §21 undecided contract rules are not invented: annual settlement, holiday calendars, percentage
@@ -1004,19 +1004,16 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
     });
   }
 
-  // Night eligibility and flight-weighted hours come only from nightDutyFacts.
-  let nightBonus=0;
-  if(cfg.nightPay.enabled&&facts.nightEligible){
-    if(cfg.nightPay.paidBy==='amount'){
-      const amount=roundMoney(numberOrZero(cfg.nightPay.amount));
-      lines.push({id:'night-amount',name:'Night Duty',kind:'variable',quantity:'fixed',
-        amount,tax:0,taxPct:0,basis:'fixedAmount'});
-    }else if(cfg.nightPay.paidBy==='hours'&&facts.nightBonus>0){
-      nightBonus=facts.nightBonus;
-      bonusCreditHours+=nightBonus;
-      lines.push(withQuantityMeta({id:'night-credit',name:'Night Duty credit',kind:'credit',
-        amount:0,tax:0,taxPct:0,creditHours:nightBonus},durationQuantity(nightBonus)));
-    }
+  // The saved monthly fixed allowance is paid once. Hours enter the flight tiers once.
+  const nightBonus=facts.nightBonus||0;
+  if(facts.nightAmount>0){
+    lines.push({id:'night-amount',name:'Night Duty',kind:'variable',quantity:'fixed',
+      amount:roundMoney(facts.nightAmount),tax:0,taxPct:0,basis:'fixedAmount'});
+  }
+  if(nightBonus>0){
+    bonusCreditHours+=nightBonus;
+    lines.push(withQuantityMeta({id:'night-credit',name:'Credit Night Duty',kind:'credit',
+      amount:0,tax:0,taxPct:0,creditHours:nightBonus},durationQuantity(nightBonus)));
   }
 
   // Public Holiday Duty — requires user-entered dates (no national calendar invented).
@@ -1847,7 +1844,7 @@ export function aggregateRosterMonth(month,rows,deps){
     monthSchedule:minutes(deps.entryScheduleTotalMins),
     monthActual:minutes(deps.entryBlockMins),
     monthDuty:deps.totalDutyMinsForRows(entries),
-    monthCredit:deps.monthCreditMins(month,entries)
+    monthCredit:deps.monthCreditMins(month,entries)+nightDutyFacts(flights).nightBonus*60
   };
 }
 
