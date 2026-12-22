@@ -176,6 +176,22 @@ export function createLayoverEngine({
     }
   }
 
+  // Called only for an actual edit intersecting this trip. The form's
+  // unchanged shortcut applies to remarks/payment edits, never to this path.
+  function refreshForActivities(trip,activities){
+    if(trip.locked||!trip.start||!trip.end)return trip;
+    const flags={...trip,...layoverPayment(trip)};
+    const updated=calculate(trip.start,trip.end,flags,activities);
+    if(!updated)return trip;
+    const {settings,quantities:q,payrollAmount:money}=updated;
+    if(!settings.enabled||q.paymentError||settings.tiers.some(t=>t.deductionBasis==='choose'))return trip;
+    const priced=settings.tiers.every(t=>t.rate!=null);
+    return toPersistedTripRecord({
+      ...trip,existing:trip,quantities:q,allowance:priced?money.amount:null,
+      allowanceCurrency:priced?(money.currency||settings.currency):null
+    });
+  }
+
   function listSaved(){
     const trips = typeof readTrips === 'function' ? readTrips() : [];
     return (trips || []).filter(Boolean).map(normalizeStoredTrip).sort((a, b) => String(b.start).localeCompare(String(a.start)));
@@ -196,6 +212,7 @@ export function createLayoverEngine({
     calculate,
     preview,
     buildRecord,
+    refreshForActivities,
     listSaved,
     mainCards,
     details: (trip, name) => {

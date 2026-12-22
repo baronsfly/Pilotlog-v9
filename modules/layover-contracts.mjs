@@ -78,6 +78,7 @@ export function toPersistedTripRecord({
     savedQuantities:q?{deduct:q.deduct,deductionBasis:q.deductionBasis,deductedMinutes:q.deductedMinutes,dutySumMinutes:q.dutySumMinutes,flightSumMinutes:q.flightSumMinutes,
       included:q.included,warnings:q.warnings,zone:q.zone}:null,
     id,
+    includedEntryIds:q?.included?.map(a=>a.id)??prior.includedEntryIds,
     base: String(base || prior?.base || '').toUpperCase(),
     name: String(name ?? prior?.name ?? '').toUpperCase(),
     start,

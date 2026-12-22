@@ -144,32 +144,45 @@ export function layoverBreakdown(trip,activities,settings,helpers){
     const duty=key==='totalDuty'||(!key&&previous?.duty);
     const prefix=tiers.length>1?'Tier '+(index+1)+' · ':'';
     const total=Number(tier.minutes);
-    const assign=(parts,isDuty,description)=>{
-      const allocation=new Map();
+    // Keep identified shares even if an old trip has only a partial breakdown.
+    // Never spread the difference over other entries or change the stored total.
+    function allocate(parts,isDuty){
+      const shares=new Map();
       for(const part of parts){
-        const minutes=Number(part.deducted??(isDuty?part.dutyMinutes:part.flightMinutes));
-        if(!(minutes>0))continue;
+        const explicit=Number(part.deducted);
+        const minutes=explicit>0?explicit:Number(isDuty?part.dutyMinutes:part.flightMinutes);
+        if(!Number.isFinite(minutes)||minutes<=0)continue;
         const activity=inputs.get(part.id);
         const id=isDuty?(part.dutyEndId||(activity&&closing.get(dutyKey(activity)))||part.id):part.id;
-        if(!id||allocation.has(id)||(!rows.has(id)&&!helpers.entryById?.(id)))return false;
-        allocation.set(id,minutes);
+        if(!id||shares.has(id)||(!rows.has(id)&&!helpers.entryById?.(id)))continue;
+        shares.set(id,minutes);
       }
-      if([...allocation.values()].reduce((sum,n)=>sum+n,0)!==total)return false;
-      for(const [id,minutes] of allocation){
-        if(!rows.has(id))rows.set(id,{...helpers.entryById(id),shares:[]});
-        rows.get(id).shares.push({label:prefix+description,minutes});
-      }
-      return true;
-    };
-    const stored=tier.included||(index===0?saved.included:null);
-    if(stored?.length&&assign(stored,duty||(!key&&stored.some(r=>r.dutyMinutes>0)),key?label:previous?.label||'Deduction'))return;
-    const ids=trip.includedEntryIds;
-    const complete=saved.included?.length||!ids?.length||ids.every(id=>inputs.has(id));
-    if(basis&&complete&&linked.length===entries.length){
-      const rebuilt=deductionRows(linked,cfg,helpers,asUtcMs(trip.start),asUtcMs(trip.end),[]);
-      if(assign(rebuilt.included,cfg.deduct.duty,cfg.deduct.label))return;
+      return shares;
     }
-    missing.push(prefix+'Deduction breakdown unavailable');
+    const sum=shares=>[...shares.values()].reduce((n,m)=>n+m,0);
+    const stored=tier.included?.length?tier.included:index===0?saved.included||[]:[];
+    const storedDuty=duty||(!key&&stored.some(r=>r.dutyMinutes>0));
+    let shares=allocate(stored,storedDuty);
+    let description=key?label:previous?.label||'Deduction';
+    if(sum(shares)!==total&&basis&&linked.length){
+      const rebuilt=deductionRows(linked,cfg,helpers,asUtcMs(trip.start),asUtcMs(trip.end),[]);
+      const available=allocate(rebuilt.included,cfg.deduct.duty);
+      const consistent=[...shares].every(([id,n])=>available.get(id)===n);
+      if(!shares.size||(consistent&&sum(available)===total)){
+        shares=available;
+        description=cfg.deduct.label;
+        if(!key||sum(shares)!==total)description+=' (current)';
+      }
+    }
+    for(const [id,minutes] of shares){
+      if(!rows.has(id))rows.set(id,{...helpers.entryById(id),shares:[]});
+      rows.get(id).shares.push({label:prefix+description,minutes});
+    }
+    const shown=sum(shares);
+    if(shown!==total){
+      const reason=!basis?'Deduction basis missing':!linked.length?'No linked entries':cfg.deduct.label+' missing';
+      missing.push(prefix+(shown?'Shown '+formatDurationText(shown):reason)+' · Saved deduction '+formatDurationText(total));
+    }
   });
   return {entries:[...rows.values()],missing};
 }

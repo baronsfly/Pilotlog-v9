@@ -82,6 +82,98 @@ export function indexDuties(records){
   return {roots,members};
 }
 
+// Reconcile the activity sequence when clocks, dates or membership change.
+// A manually selected boundary remains fixed. Only automatic boundaries move.
+export function reconcileDutyEdits(records,prior,{
+  eligible,project,detach,provisional,beforeMinutes,checkoutMinutes
+}){
+  const keys=['date','dutyType','out','in','schedOut','schedIn','dutyActivityReport','dutyActivityEnd','rosterHidden'];
+  const changed=new Set(),byId=new Map();
+  for(const row of records){
+    byId.set(row.id,row);
+    const old=prior.get(row.id);
+    if(!old||old!==row&&((old.activityStatus==='DRAFT')!==(row.activityStatus==='DRAFT')||
+      keys.some(k=>(row[k]??'')!==(old[k]??''))))changed.add(row.id);
+  }
+  for(const id of prior.keys())if(!byId.has(id))changed.add(id);
+  if(!changed.size)return records;
+  const index=indexDuties(records);
+  const valid=r=>r&&!r.rosterHidden&&eligible(r);
+  const time=r=>+(dutyActivityStart(r)||zuluDate(r.date,'00:00'));
+  const edits=new Map();
+  const release=row=>{
+    if(!row||row.locked||edits.has(row.id))return;
+    edits.set(row.id,detach(row));
+  };
+  for(const id of changed){
+    const old=prior.get(id);
+    if(old?.dutyControl&&!old.dutyControl.startEntryId&&!valid(byId.get(id))){
+      for(const member of old.dutyControl.memberIds||[id])release(byId.get(member));
+    }
+  }
+  for(const root of index.roots.values()){
+    if(!valid(root))continue;
+    const old=root.dutyControl;
+    const ids=new Set([root.id,...(old.memberIds||[])]);
+    const lastId=old.endEntryId||old.memberIds?.at(-1)||root.id;
+    const last=byId.get(lastId);
+    const from=time(root),to=last?time(last):0;
+    const inside=r=>valid(r)&&from&&to&&time(r)>=from&&time(r)<=to;
+    const affected=[...changed].some(id=>ids.has(id)||old.state==='CLOSED'&&inside(byId.get(id)));
+    if(!affected)continue;
+    const eligibleMember=r=>{
+      if(!valid(r))return false;
+      if(r.id===root.id)return true;
+      if(r.id===lastId)return true;
+      if(old.state!=='CLOSED'||!valid(last))return ids.has(r.id);
+      if(r.locked)return ids.has(r.id);
+      if(!ids.has(r.id)&&(r.activityStatus==='DRAFT'||index.members.has(r.id)||r.dutyRootId||
+          r.dutyControl||r.onDuty&&r.offDuty&&Number(r.totalDuty)>0))return false;
+      return inside(r);
+    };
+    const members=records.filter(eligibleMember).sort((a,b)=>time(a)-time(b));
+    if(!members.length)continue;
+    let control={...old};
+    const priorRoot=prior.get(root.id);
+    if(!root.locked&&changed.has(root.id)&&old.startBasis==='settings'){
+      const departure=zuluDate(root.date,root.schedOut||root.out);
+      if(departure)control.start=new Date(+departure-beforeMinutes(root.dutyType)*60000).toISOString();
+    }else if(!root.locked&&old.startBasis==='entry'&&priorRoot&&
+      (root.date!==priorRoot.date||root.dutyActivityReport!==priorRoot.dutyActivityReport)){
+      const start=reportDate(root.date,root.dutyActivityReport||root.onDuty,dutyActivityStart(root));
+      if(start)control.start=start.toISOString();
+    }
+    if(old.provisional)control=provisional(root,members,control);
+    else if(old.state==='CLOSED'){
+      if(!valid(last)){
+        control={...control,state:'OPEN',end:'',endEntryId:'',endBasis:''};
+      }else if(changed.has(last.id)&&['actual','scheduled'].includes(old.endBasis)){
+        const finish=last.in||last.schedIn||last.dutyActivityEnd;
+        const base=dateAtOrAfter(last.date,finish,dutyActivityStart(last)||new Date(control.start));
+        const end=base&&new Date(+base+(last.in||last.schedIn?checkoutMinutes(last.dutyType):0)*60000);
+        if(end&&+end>=Date.parse(control.start)){
+          control.end=end.toISOString();
+          control.endBasis=last.in?'actual':'scheduled';
+        }else control={...control,state:'OPEN',end:'',endEntryId:'',endBasis:''};
+      }
+    }
+    if(control.state==='CLOSED'&&Date.parse(control.end)<Date.parse(control.start))continue;
+    const closingId=control.endEntryId||lastId;
+    if(control.state==='CLOSED'&&byId.get(closingId)?.locked)continue;
+    if(root.locked&&!control.startEntryId)continue;
+    control.memberIds=members.map(r=>r.id);
+    control.totalDutyAtLast=true;
+    control.minutes=controlledDutyMinutes(control);
+    for(const id of ids)if(!control.memberIds.includes(id))release(byId.get(id));
+    for(const member of members){
+      if(member.locked)continue;
+      const updated=project(member,root,control);
+      edits.set(member.id,updated);
+    }
+  }
+  return edits.size?records.map(row=>edits.get(row.id)||row):records;
+}
+
 export function createDutySessions({controlledDuty,dutyEligible=()=>true,requiresManualDutyControl,isFlight,shiftTime,hhmm,maxReasonableDutyMin=18*60,reportBeforeMins=()=>0,checkoutAfterMins=()=>0}){
   function flightDutyWindow(f){
     if(!f||!f.date||!dutyEligible(f))return null;

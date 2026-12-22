@@ -212,13 +212,16 @@ export function createCoreRecords({makeActivityId,recordRevision,entryManualFiel
 // and restore can replace it while this command interface remains in use.
 export function createCoreActivityWriter({
   coreRecords,recordRevision,getDatabase,ensureDatabase,recordsReplacing,
-  touchDatabase,flushDatabase,refreshDuty,notifyDutyChange
+  touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers
 }){
   const {normalizeCoreActivity,normalizeCoreActivityRecords}=coreRecords;
-  function commitCoreActivities(rows){
+  function commitCoreActivities(rows,{operational=false}={}){
     const db=ensureDatabase();
     const prior=new Map(db.records.map(row=>[row.id,row]));
-    const next=normalizeCoreActivityRecords(Array.isArray(rows)?rows:[],prior).map(row=>{
+    const incoming=normalizeCoreActivityRecords(Array.isArray(rows)?rows:[],prior);
+    // Only local operational commands cascade. Restore and replication use saved values.
+    const prepared=operational&&refreshDuty?refreshDuty(incoming,prior):incoming;
+    const next=prepared.map(row=>{
       const old=prior.get(row.id);
       if(old){
         if(old===row)return old;
@@ -237,8 +240,20 @@ export function createCoreActivityWriter({
       return {...row,...(!old?{createdAt:row.createdAt||now}:{}),_syncRev:revision,_updatedAt:now};
     });
     if(next.length===prior.size&&next.every(row=>prior.get(row.id)===row))return false;
-    recordsReplacing(db.records,next,prior);
+    const before=db.records;
+    recordsReplacing(before,next,prior);
     db.records=next;
+    if(operational){
+      try{refreshLayovers?.(next,prior)}
+      catch(error){
+        recordsReplacing(next,before,new Map(next.map(row=>[row.id,row])));
+        db.records=before;
+        throw error;
+      }
+      next.forEach((row,i)=>{
+        if(prepared[i]!==incoming[i]&&prior.get(row.id)!==row)notifyDutyChange?.(row);
+      });
+    }
     return touchDatabase();
   }
   function replaceActivitySelection(predicate,rows){
@@ -255,18 +270,12 @@ export function createCoreActivityWriter({
     const index=records.findIndex(record=>record.id===row.id);
     if(index<0)records.push(row);
     else records[index]=normalizeCoreActivity({...records[index],...row,id:records[index].id});
-    const refreshed=refreshDuty(records,row.id);
-    commitCoreActivities(refreshed);
-    refreshed.forEach((record,i)=>{
-      if(record!==records[i]&&record.id!==row.id&&recordRevision(record)>recordRevision(records[i])){
-        notifyDutyChange?.(record);
-      }
-    });
+    commitCoreActivities(records,{operational:true});
     return editableActivity(getDatabase()?.records,row.id)||row;
   }
   function removeCoreActivities(predicate,options={}){
     if(options.manual!==true)throw new Error('PilotLog safety block: Core records can be removed only by an explicit manual user action.');
-    return commitCoreActivities(editableWhere(getDatabase()?.records,row=>!predicate(row)));
+    return commitCoreActivities(editableWhere(getDatabase()?.records,row=>!predicate(row)),{operational:true});
   }
   async function persistCoreActivities(){
     await flushDatabase();

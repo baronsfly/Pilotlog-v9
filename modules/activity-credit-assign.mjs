@@ -302,6 +302,13 @@ function timeResult(item,value){
   return minutes==null?null:wholeMinutes(minutes);
 }
 
+function updateMinutes(item,value){
+  delete item.minutes;
+  delete item.premium;
+  if(item.source==='fixed'||item.rounding||item.percent!==undefined)item.minutes=timeResult(item,value);
+  return item;
+}
+
 // The final time belongs to the primary method. Only cash remains separate.
 function flightCredit(row,item,base,deps){
   const rule=deps.pay.nightPay;
@@ -330,7 +337,7 @@ function assignFlightNight(row,previous,deps,changed){
   const result=flightCredit(row,item,base,deps);
   if(item&&result.minutes!==base){
     item.minutes=result.minutes;
-    if(deps.onNightApplied)deps.onNightApplied();
+
   }
   row.nightDutyCredit=result.night;
   return row;
@@ -460,26 +467,43 @@ function methodsFor(row,settings,deps){
   return items;
 }
 
-// A flight without saved methods may acquire only its time contribution
-// on a relevant edit. Leave unrelated pay methods and untouched records alone.
 const nightKeys=['date','dep','arr','schedOut','schedIn','out','in'];
-export function editedNightFlight(row,previous,settings,deps){
-  const night=deps.pay.nightPay;
-  if(!night?.enabled||previous?.dutyType!=='Flight'||row.dutyType!=='Flight'||
-    previous.payContributions||previous.activityStatus==='DRAFT')return null;
-  for(const r of [previous,row]){
-    if(r.locked||r.creditImported||r.source==='logten'||r.manualFields?.credit||
-      ['manual','logten'].includes(String(r.fieldSources?.credit||'').toLowerCase()))return null;
+function operationalChange(row,previous,source){
+  const clocks=source==='totalDuty'?['onDuty','offDuty']:sourceClocks[source]||[];
+  if(clocks.some(k=>(row[k]||'')!==(previous[k]||'')))return true;
+  if(row.dutyType==='Flight'&&[...nightKeys,'off','on','night'].some(k=>(row[k]||'')!==(previous[k]||'')))return true;
+  if(source==='simulatorTime'&&(row.schedOut!==previous.schedOut||row.schedIn!==previous.schedIn))return true;
+  return readNumber(row[source])!==readNumber(previous[source])&&
+    (readNumber(previous[source])!=null||readNumber(row[source])>0);
+}
+
+export function needsDistanceSource(row){
+  return readNumber(row?.distanceNm)!=null&&!row?.manualFields?.distanceNm&&
+    !row?.fieldSources?.distanceNm;
+}
+
+// An unclassified number stays unclassified until the user chooses its origin.
+function bindDistance(row,previous,item,deps){
+  const prior=readNumber(previous?.distanceNm);
+  const supplied=readNumber(row.distanceNm);
+  const src=row.fieldSources?.distanceNm||previous?.fieldSources?.distanceNm;
+  const manual=row.manualFields?.distanceNm||src==='manual';
+  const moved=previous&&(previous.dep!==row.dep||previous.arr!==row.arr);
+  const selected=src==='calculated'&&previous?.fieldSources?.distanceNm!=='calculated';
+  if(!manual&&((src==='calculated'&&(selected||moved||prior==null))||(!src&&supplied==null&&prior==null))){
+    const computed=row.dep&&row.arr?deps.resolveNm(row,item.basis):null;
+    if(computed==null&&selected&&needsDistanceSource(previous)&&!moved){
+      row.distanceNm=prior;
+      row.fieldSources={...row.fieldSources};
+      delete row.fieldSources.distanceNm;
+      return;
+    }
+    row.distanceNm=computed;
+    row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
+  }else{
+    row.distanceNm=supplied??prior;
+    if(src||manual)row.fieldSources={...row.fieldSources,distanceNm:manual?'manual':src};
   }
-  const time=methodsFor(row,settings,deps).find(item=>item.method==='time');
-  if(!time||night.paidBy!=='hours'||rejectNightWindows(night)||!(Number(night.percent)>0))return null;
-  const changed=[...nightKeys,...(sourceClocks[time.source]||[])].some(k=>(row[k]||'')!==(previous[k]||''));
-  const editedDuration=(row.manualFields?.[time.source]||row.timeOverrides?.[time.source]||
-    readNumber(previous[time.source])!=null)&&readNumber(row[time.source])!==readNumber(previous[time.source]);
-  if(!changed&&!editedDuration)return null;
-  let applied=false;
-  const updated=bindContributions(row,previous,settings,{...deps,onNightApplied:()=>{applied=true}},[time]);
-  return primaryMinutes(updated)==null||(!applied&&!previous.nightDutyCredit)?null:updated;
 }
 
 // Explicit Copy uses the current flight rule even if the pay tiers are off.
@@ -523,19 +547,63 @@ export function manualCreditContributions(row,items){
 
 // No tier rates or monthly totals are stored on an Entry.
 export function bindContributions(input,previous,settings,deps,selected=null){
-  if(previous?.locked||input.locked||input.creditImported||input.source==='logten'||ABSENCE.has(input.dutyType))return input;
+  if(previous?.locked||input.locked||ABSENCE.has(input.dutyType))return input;
   const row={...input};
   const same=previous&&previous.dutyType===row.dutyType;
   const saved=same&&Array.isArray(previous.payContributions)?previous.payContributions:null;
-  const roleChanged=same&&(trainingRole(previous)!==trainingRole(row)||previous.groundDutyType!==row.groundDutyType||
-    (row.dutyType==='Standby'&&standbyKindFromEntry(previous)!==standbyKindFromEntry(row)));
-  let items=selected||saved||methodsFor(row,settings,deps);
-  if(roleChanged&&saved&&saved.some(item=>item.method==='time')){
-    const time=methodsFor(row,settings,deps).filter(x=>x.method==='time');
-    items=[...time,...saved.filter(x=>x.method!=='time')];
+  const imported=row.creditImported||row.source==='logten'||row.fieldSources?.credit==='logten';
+  const dutyChanged=!!same&&readNumber(row.totalDuty)!==readNumber(previous.totalDuty);
+  const routeChanged=!!same&&(previous.dep!==row.dep||previous.arr!==row.arr);
+  const assignedSource=!!same&&previous.fieldSources?.distanceNm!==row.fieldSources?.distanceNm;
+  const distanceSource=row.fieldSources?.distanceNm||previous?.fieldSources?.distanceNm;
+  const refreshDistance=!deps.preview&&['Flight','Positioning'].includes(row.dutyType)&&
+    distanceSource==='calculated'&&(assignedSource||routeChanged);
+  const refreshUnpaidDistance=()=>{
+    const basis=row.dutyType==='Positioning'?deps.pay.variable.posDistance?.basis:deps.pay.variable.distance?.basis;
+    bindDistance(row,previous,{basis},deps);
+  };
+  if(imported){
+    // The imported flight credit is independent of the duty and route on this row.
+    if(refreshDistance)refreshUnpaidDistance();
+    if(saved){
+      const existing=row.manualFields?.credit?manualCreditContributions(row,saved):saved;
+      row.payContributions=dutyChanged?existing.map(item=>{
+        if(item.method!=='duty')return item;
+        return updateMinutes({...item},readNumber(row.totalDuty));
+      }):existing;
+    }
+    return row;
   }
+  const roleChanged=same&&(trainingRole(previous)!==trainingRole(row)||
+    (row.dutyType==='Ground Duty'&&deps.groundSubtype?.(previous)!==deps.groundSubtype?.(row))||
+    (row.dutyType==='Standby'&&standbyKindFromEntry(previous)!==standbyKindFromEntry(row)));
+  const legacy=same&&!saved&&previous.activityStatus!=='DRAFT';
   const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
+  // Only an operational edit can attach a missing method to an existing Entry.
+  // Keep all other stored methods and their original per-entry transformations.
+  let items=selected||saved||(legacy?[]:methodsFor(row,settings,deps));
+  if(!selected&&same&&(legacy||saved)){
+    const current=methodsFor(row,settings,deps);
+    const wants=item=>{
+      if(item.method==='duty')return dutyChanged;
+      if(item.source==='distanceNm')return routeChanged||assignedSource;
+      if(item.method==='time'||item.method==='posTime')return roleChanged||operationalChange(row,previous,item.source);
+      return false;
+    };
+    if(roleChanged)items=items.filter(item=>item.method!=='time');
+    for(const item of current){
+      if(wants(item)&&!items.some(x=>x.method===item.method))items=[...items,item];
+    }
+    if(legacy&&!items.length&&!roleChanged){
+      if(refreshDistance)refreshUnpaidDistance();
+      if(!manual&&Object.hasOwn(previous,'credit'))row.credit=previous.credit;
+      return row;
+    }
+  }
+  if(refreshDistance&&!items.some(item=>item.source==='distanceNm'))refreshUnpaidDistance();
   if(manual)items=manualCreditContributions(row,items);
+  const keepCredit=(legacy||saved?.length===0)&&!roleChanged&&!manual&&!items.some(item=>item.method==='time'||item.method==='posTime')&&previous.credit!=null;
+  if(keepCredit)row.credit=previous.credit;
 
   const result=[];
   let refreshNight=!same||!!selected||!!roleChanged;
@@ -547,25 +615,7 @@ export function bindContributions(input,previous,settings,deps,selected=null){
     if(!tierIds[original.method]||tierIds[original.method]!==original.tierId)continue;
     const item={...original},field=item.source;
     if(item.source==='distanceNm'){
-      if(!deps.preview){
-        const moved=previous&&(previous.dep!==row.dep||previous.arr!==row.arr);
-        const manual=row.manualFields?.distanceNm||row.fieldSources?.distanceNm==='manual';
-        const previousAuto=previous?.fieldSources?.distanceNm==='calculated';
-        const prior=readNumber(previous?.distanceNm);
-        const supplied=readNumber(row.distanceNm);
-        if(!manual&&previousAuto&&!moved&&prior!=null&&(supplied==null||supplied===prior)){
-          row.distanceNm=prior;
-          row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
-        }else if(supplied!=null&&(manual||!previousAuto||supplied!==prior)){
-          row.fieldSources={...row.fieldSources,distanceNm:'manual'};
-        }else if(prior!=null&&!previousAuto){
-          row.distanceNm=prior;
-          row.fieldSources={...row.fieldSources,distanceNm:previous.fieldSources?.distanceNm||'manual'};
-        }else{
-          row.distanceNm=row.dep&&row.arr?deps.resolveNm(row,item.basis):null;
-          row.fieldSources={...row.fieldSources,distanceNm:'calculated'};
-        }
-      }
+      if(!deps.preview)bindDistance(row,previous,item,deps);
     }else if(item.unit==='min'){
       const pair=sourceClocks[field];
       if(pair&&field!=='totalDuty'&&row[pair[0]]&&row[pair[1]]&&
@@ -582,16 +632,12 @@ export function bindContributions(input,previous,settings,deps,selected=null){
         (item.premium&&nightKeys.some(k=>row[k]!==previous[k]));
       if(changed){
         if(item.method==='time')refreshNight=true;
-        delete item.minutes;
-        delete item.premium;
-        if(field==='fixed'||item.rounding||item.percent!==undefined){
-          item.minutes=timeResult(item,value);
-        }
+        updateMinutes(item,value);
       }
     }
     result.push(item);
   }
-  if(!manual){
+  if(!manual&&!keepCredit){
     delete row.credit;
     if(row.coreInput?.creditDisplay)row.coreInput={...row.coreInput,creditDisplay:''};
     row.fieldSources={...row.fieldSources,credit:'calculated'};
