@@ -12,7 +12,7 @@ import {displayRows,editableRows,editableWhere,editableActivity,isEntryActivityR
 import {createExpiryPresentation} from './modules/expiry-presentation.mjs';
 import {PAY_FUNCTIONS,TRAINING_ACTIVITIES,defaultUniversalConfig,normalizeConfig,normalizeStoredTrip,projectUniversalPayroll,projectLayovers,aggregatePayMonth,aggregateRosterMonth,sumDutyMinutes,aggregateFlightTraining,aggregateSimulatorTraining,aggregateGroundDuty,aggregateStandby,aggregateDayOffAndHoliday,storedDistance,distanceResolver,manualDistanceNm,rememberRoute,entryFieldsForConfig,nexapayDocument,readNexapay,mergeNexapayImport,payrollTotals,projectPayrollReport,renderPayrollCheckPdf,payrollDisplayLines,offsetMonth,validateUniversalConfig,syncProgressiveTiersFromUpTo} from './modules/universal-payroll.mjs';
 import {ACTIVITY_MENU,GROUND_DUTY_SUBTYPES,ACTIVITY_RULES,DUTY_TYPE_ALIASES,canonicalDutyType as menuCanonicalDutyType,activityRule as menuActivityRule,inferGroundDutyType,migrateActivityFields,mergeActivityMeta,activityDisplayLabel,groundSubtypeDisplayLabel,isAbsenceType} from './modules/activity-menu.mjs';
-import {createLayoverEngine,normalizeLayoverSettings,layoverFormVisibility,applyLayoverSettingsToPayrollConfig,mainLayoverCard,detailsLayoverView,pdfLayoverRows,formatDurationText,formatPayableText} from './modules/layover-engine.mjs';
+import {createLayoverEngine,normalizeLayoverSettings,layoverFormVisibility,applyLayoverSettingsToPayrollConfig,mainLayoverCard,formatDurationText,formatPayableText} from './modules/layover-engine.mjs';
 import {createLogbookSearch} from './modules/logbook-search.mjs';
 import {createRosterPlanning} from './modules/roster-planning.mjs';
 import {createOperationalPersist,emptyOperationalDatabase,isOperationalDatabase,createDatabaseAdapter,createDatabaseValues} from './modules/operational-persist.mjs';
@@ -89,7 +89,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0068'; // stamped by scripts/build.mjs
+const BUILD_ID='0069'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -1802,31 +1802,32 @@ function tripFlagsFromForm(){
   };
 }
 function storedTrips(){return (load(TRIPS_KEY)||[]).filter(Boolean).map(normalizeStoredTrip)}
-function layoverMeasured(trip){
-  const row=normalizeStoredTrip(trip);
-  if(!row?.start||!row?.end)return {trip:row,quantities:null};
-  return {trip:row,quantities:{...row.savedQuantities,tierResults:row.tierResults}};
-}
 let tripActivitySource=null,tripActivityCache=null;
+function layoverActivityAvailable(row){
+  return row&&!row._deleted&&!row.rosterHidden&&row.activityStatus!=='DRAFT';
+}
 function activitiesForTripWindows(){
   const source=operationalDatabase?.records;
   if(tripActivityCache&&tripActivitySource===source)return tripActivityCache;
+  const timed=[];
+  for(const entry of operationalEntriesForTrips()){
+    if(!layoverActivityAvailable(entry))continue;
+    const start=tripSequenceStart(entry),end=tripSequenceEnd(entry);
+    if(start&&end)timed.push({entry,start:+start,end:+end});
+  }
   tripActivitySource=source;
-  tripActivityCache=operationalEntriesForTrips()||[];
-  return tripActivityCache;
-}
-function layoverActivity(row){
-  const view=dutyView(row);
-  if(!view.dutyControl)return view;
-  return {...view,totalDuty:view.dutyControl.state==='CLOSED'?controlledDutyMinutes(view.dutyControl):null};
+  tripActivityCache=timed;
+  return timed;
 }
 function layoverIncludedForWindow(start,end){
   const s=asUtc(start),e=asUtc(end);
   if(!s||!e)return [];
-  return activitiesForTripWindows().filter(f=>{
-    const a=tripSequenceStart(f),b=tripSequenceEnd(f);
-    return a&&b&&a<e&&b>s;
-  }).map(layoverActivity);
+  const rows=[];
+  for(const item of activitiesForTripWindows()){
+    if(item.start>=+e)break;
+    if(item.end>+s)rows.push(dutyView(item.entry));
+  }
+  return rows;
 }
 function refreshAffectedLayovers(records,prior){
   const trips=databaseValue(TRIPS_KEY,[]);
@@ -1834,7 +1835,7 @@ function refreshAffectedLayovers(records,prior){
   const keys=['date','dutyType','dep','arr','schedOut','schedIn','out','in','off','on',
     'onDuty','offDuty','schedBlock','block','airTime','totalDuty','dutyRootId','rosterHidden'];
   const changed=[],ids=new Set();
-  const available=row=>row&&row.activityStatus!=='DRAFT'&&!row.rosterHidden;
+  const available=layoverActivityAvailable;
   for(const row of records){
     ids.add(row.id);
     const old=prior.get(row.id);
@@ -1852,15 +1853,14 @@ function refreshAffectedLayovers(records,prior){
     if(!trip||trip.locked)return trip;
     const start=asUtc(trip.start),end=asUtc(trip.end);
     if(!start||!end)return trip;
-    const linked=new Set([...(trip.includedEntryIds||[]),...(trip.savedQuantities?.included||[]).map(a=>a.id)]);
+    const linked=new Set(trip.includedEntryIds||[]);
     const affected=changed.some(row=>{
       if(linked.has(row.id))return true;
       const from=tripSequenceStart(row),to=tripSequenceEnd(row);
       return from&&to&&from<end&&to>start;
     });
     if(!affected)return trip;
-    const activities=layoverIncludedForWindow(start,end).filter(available);
-    const result=LayoverEngine.refreshForActivities(trip,activities);
+    const result=LayoverEngine.refreshForActivities(trip);
     if(result===trip||contentHash(result)===contentHash(trip))return trip;
     const saved=stamp(result);
     touched.push(saved);
@@ -1884,7 +1884,8 @@ const LayoverEngine=createLayoverEngine({
   zoneForAirport:code=>airportLookup(code)?.tz,
   currency:()=>universalConfig().currency||appCurrency(),
   readTrips:()=>storedTrips(),
-  listIncludedActivities:(start,end)=>layoverIncludedForWindow(start,end),
+  listIncludedActivities:layoverIncludedForWindow,
+  activitySnapshot:()=>operationalDatabase?.records,
   entryById:activityById,
   dutyStartMs:entry=>{
     const controlled=controlledDuty(entry);
@@ -1903,7 +1904,7 @@ const LayoverEngine=createLayoverEngine({
 });
 const calculateTripMetrics=(start,end,flags)=>LayoverEngine.calculateTripMetrics(start,end,flags);
 const calculateSavedTripProjection=trip=>LayoverEngine.calculateSavedTripProjection(trip);
-const calculateSavedTripProjections=(trips,entries)=>LayoverEngine.calculateSavedTripProjections(trips||entries);
+const calculateSavedTripProjections=trips=>LayoverEngine.calculateSavedTripProjections(trips);
 let tripPreview=null;
 function tripWarningText(code){
   if(code==='invalidNightWindow')return 'Night start and night end must differ.';
@@ -3075,7 +3076,7 @@ function monthFacts(month){
   const cfg=universalConfig(),fs=operationalEntriesForMonth(month).map(dutyView),
     // Credit H must equal Roster TOT CREDIT for the same month (not the payroll planning subset).
     creditFs=monthCreditEntries(month),
-    trips=storedTrips().filter(t=>String(t.start||'').slice(0,7)===month).map(t=>layoverMeasured(t).trip);
+    trips=calculateSavedTripProjections(storedTrips().filter(t=>String(t.start||'').slice(0,7)===month));
   const flights=fs.filter(isFlight);
   const monthly=aggregatePayMonth({month,cfg,fs,creditFs,trips},{
     isFlight,activityRule,payrollDutyRole,payrollDutyCreditMins,payrollDutyScheduleMins,
@@ -3143,7 +3144,7 @@ function monthFacts(month){
     ...ground.rows
   ];
   const rosterEmbeddedCreditHours=(simulator.embeddedMinutes+ground.embeddedMinutes)/60;
-  const layoverProjection=projectLayovers({config:cfg,trips,entries:fs,isFlight,entryBlockMins});
+  const layoverProjection=projectLayovers({config:cfg,trips,isFlight});
   const nightFacts=nightDutyFacts(creditFs.filter(isFlight));
   return {
     ...monthly,
@@ -5769,7 +5770,7 @@ function scrollLogbookToEntry(entryId){
 }
 // Only the current disclosure owns detail DOM. Editors keep their original nodes and handlers.
 let selectedSummary=null, detailPanel=null, flightOwner='', addTrigger=null;
-let tripRowsForView=new Map(), tripEntryLookup=null;
+let tripRowsForView=new Map();
 
 function closeDetail(){
   selectedSummary?.setAttribute('aria-expanded','false');
@@ -6753,8 +6754,8 @@ const PilotLogEngine=Object.freeze({
   operationalMonth:month=>operationalEntriesForMonth(month),
   operationalTrips:()=>operationalEntriesForTrips(),
   trip:(start,end)=>calculateTripMetrics(start,end),
-  savedTrip:(trip,entries=null)=>calculateSavedTripProjection(trip,entries),
-  savedTrips:(trips=null,entries=null)=>calculateSavedTripProjections(trips,entries),
+  savedTrip:calculateSavedTripProjection,
+  savedTrips:calculateSavedTripProjections,
   payroll:month=>calculatePayrollProjection(month),
   payrollReport:projectPayrollReport,
   fdp:(localStartMins,sectors)=>fdpLimit(localStartMins,sectors),
@@ -6788,39 +6789,10 @@ async function renderTotals(){
 }
 
 
-function buildTripEntryLookup(sourceEntries){
-  const fs=sourceEntries||[],byId=new Map(),timed=[];
-  for(const f of fs){
-    if(f?.id)byId.set(f.id,f);
-    const a=tripSequenceStart(f),b=tripSequenceEnd(f);
-    if(a&&b)timed.push({entry:f,start:a.getTime(),end:b.getTime()});
-  }
-  timed.sort((a,b)=>a.start-b.start);
-  return{byId,timed};
-}
-function tripIncludedEntries(t,sourceEntries=null,sourceLookup=null){
-  const fs=sourceEntries||operationalEntriesForTrips(),lookup=sourceLookup||null;
-  if(Array.isArray(t.includedEntryIds)&&t.includedEntryIds.length){
-    const index=lookup?.byId||new Map(fs.map(f=>[f.id,f])),selected=t.includedEntryIds.map(id=>index.get(id)).filter(Boolean).sort((a,b)=>(tripSequenceStart(a)?.getTime()||0)-(tripSequenceStart(b)?.getTime()||0));
-    if(selected.length)return selected;
-  }
-  const s=asUtc(t.start),e=asUtc(t.end),sm=s?.getTime(),em=e?.getTime();
-  if(lookup?.timed)return lookup.timed.filter(x=>x.start<em&&x.end>sm).map(x=>x.entry);
-  return fs.filter(f=>{
-    const a=tripSequenceStart(f),b=tripSequenceEnd(f);
-    return a&&b&&a<e&&b>s;
-  }).sort((a,b)=>(tripSequenceStart(a)?.getTime()||0)-(tripSequenceStart(b)?.getTime()||0));
-}
 function tripInspectorHtml(t){
-  const savedEntries=t.savedQuantities?.included;
-  const entries=savedEntries?.length
-    ?savedEntries.map(row=>tripEntryLookup?.byId.get(row.id)||activityById(row.id)).filter(Boolean)
-    :tripIncludedEntries(t,null,tripEntryLookup);
-  const measured=layoverMeasured(t);
-  const details=detailsLayoverView(measured.trip,{name:tripDisplayName(t),currency:universalConfig().currency||appCurrency()});
-  const {entries:included,missing}=LayoverEngine.breakdown(measured.trip,entries.map(layoverActivity));
-  const rows=included.map(f=>{
-    const deduct=f.deductions.map(d=>`<div><span class="small">${esc(d.label)}</span> <b>${esc(d.text)}</b></div>`).join('');
+  const details=LayoverEngine.details(t,tripDisplayName(t));
+  const rows=details.entries.map(f=>{
+    const deduct=f.deductions.map(text=>`<div><b>${esc(text)}</b></div>`).join('');
     return `<div class="rowitem">
       <div>
         <b>${esc(displayDate(f.date))} • ${esc(f.dutyType||'Flight')}</b>
@@ -6834,22 +6806,20 @@ function tripInspectorHtml(t){
      <div class="stat-row"><span>Start</span><b>${esc(displayDateTime(details.start))} Z</b></div>
      <div class="stat-row"><span>End</span><b>${esc(displayDateTime(details.end))} Z</b></div>
      <div class="stat-row"><span>Total Duration</span><b>${esc(details.totalDuration)}</b></div>
-     ${details.tiers.map((t,i)=>`<div class="stat-row"><span>Tier ${i+1} ${esc(t.savedDeduction?.label||t.deduction||'')} ${esc(t.savedDeduction?.text||'')}</span><b>${esc(t.text)} · ${esc(money(t.amount))}</b></div>`).join('')}
-     ${details.deduction?`<div class="stat-row"><span>${esc(details.deduction.label)}</span><b>${esc(details.deduction.text)}</b></div>`:''}
+     ${details.tiers.map((t,i)=>`<div class="stat-row"><span>Tier ${i+1} ${esc(t.deduction||'')} ${esc(t.deductionText)}</span><b>${esc(t.text)} · ${esc(money(t.amount))}</b></div>`).join('')}
+     ${details.deduction?`<div class="stat-row"><span>Deduction</span><b>${esc(details.deduction)}</b></div>`:''}
      <div class="stat-row"><span>Total Payable Time</span><b>${esc(details.totalPayableTime)}</b></div>
-     ${(measured.quantities?.warnings||[]).map(code=>`<div class="small">${esc(tripWarningText(code))}</div>`).join('')}
+     ${details.warnings.map(code=>`<div class="small">${esc(tripWarningText(code))}</div>`).join('')}
      ${details.amount?`<div class="stat-row"><span>Amount</span><b>${esc(details.amount)}</b></div>`:''}
      ${details.cashReceived?'<div class="stat-row"><span>Cash received</span><b>'+esc(details.cashReceived)+'</b></div>':''}
      ${details.remarks?`<div class="small">${esc(details.remarks)}</div>`:''}
      <div class="section-title inner">Included entries</div>
-     ${missing.map(message=>`<div class="small">${esc(message)}</div>`).join('')}
      ${rows||'<div class="empty">No entries found for this trip.</div>'}`);
 }
 function tripDisplayName(t){
   return String(normalizeStoredTrip(t)?.name||'').trim();
 }
-function tripDisplayMoney(t){
-  const row=layoverMeasured(t).trip;
+function tripDisplayMoney(row){
   const card=mainLayoverCard(row,{
     name:row.name,
     currency:universalConfig().currency||appCurrency()
@@ -6871,15 +6841,14 @@ function renderTrips(){
     if(selectedSummary?.dataset.detailKind==='trip')closeDetail();
     updateCurrencyUI();
     const list=$('tripList');if(!list)return;
-    const saved=storedTrips().sort((a,b)=>String(b.start).localeCompare(String(a.start))),sourceEntries=saved.length?PilotLogEngine.operationalTrips():[],ts=PilotLogEngine.savedTrips(saved,sourceEntries),sourceLookup=buildTripEntryLookup(sourceEntries);
+    const ts=PilotLogEngine.savedTrips();
     tripRowsForView=new Map(ts.map(t=>[t.id,t]));
-    tripEntryLookup=sourceLookup;
     // Main cards: Name, dates, Total Payable Time, Amount — no "Saved Layovers" label (§01).
     list.innerHTML=ts.length?ts.map(t=>{
       try{
         const m=tripDisplayMoney(t);
         const moneyLine=[m.payableMoneyText,m.cashPart?'Cash · '+m.cashPart:''].filter(Boolean).map(text=>'<br><span class="small">'+esc(text)+'</span>').join('');
-        return `<div class="rowitem trip-summary" ${summaryAttrs('trip',t.id)}><div><b>${esc(tripDisplayName(t,sourceEntries,sourceLookup)||'LAYOVER')}</b><div class="small">${esc(displayDateTime(t.start))} → ${esc(displayDateTime(t.end))}</div></div><div class="meta"><b>${esc(m.payableText||fmt(m.payableMins))}</b>${moneyLine}</div></div>`;
+        return `<div class="rowitem trip-summary" ${summaryAttrs('trip',t.id)}><div><b>${esc(tripDisplayName(t)||'LAYOVER')}</b><div class="small">${esc(displayDateTime(t.start))} → ${esc(displayDateTime(t.end))}</div></div><div class="meta"><b>${esc(m.payableText)}</b>${moneyLine}</div></div>`;
       }catch(error){
         console.error('renderTrips card failed',t?.id,error);
         return `<div class="rowitem trip-summary" ${summaryAttrs('trip',t?.id||'')}><div><b>LAYOVER</b><div class="small">Display unavailable</div></div></div>`;

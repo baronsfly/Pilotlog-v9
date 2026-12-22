@@ -818,65 +818,49 @@ function pushModeLines(lines,prefix,name,modes,facts,opts={}){
   return extraCredit;
 }
 
-/**
- * Payroll reads the stored layover: minutes in layover, money in allowance.
- * It does not open a second copy and it does not rate the hours again.
- */
-export function projectLayovers({config,trips=[],entries:fs=[],isFlight,entryBlockMins}){
-  const parseTime=value=>Date.parse(/Z$|[+-]\d{2}:?\d{2}$/.test(value)?value:value+'Z');
-  const sourceTrips=!isFlight?trips:trips.map(t=>{
-    const start=parseTime(t.start),end=parseTime(t.end);
-    const linked=fs.filter(f=>{
-      const stamp=parseTime(`${f.date}T${f.onDuty||f.schedOut||f.out||'12:00'}`);
-      return Number.isFinite(start)&&Number.isFinite(end)&&Number.isFinite(stamp)?stamp>=start&&stamp<=end:false;
-    });
-    return {
-      ...t,
-      payslipInclusion:t.payslipInclusion||(t.paidOutsidePayslip?'outside':'included'),
-      flightMinutes:linked.filter(isFlight).reduce((n,f)=>n+entryBlockMins(f),0),
-      flights:linked.filter(isFlight).map(f=>({flightNo:f.flightNo,dep:f.dep,arr:f.arr,out:f.out||f.schedOut,in:f.in||f.schedIn})),
-      duties:linked.filter(f=>!isFlight(f)).map(f=>({dutyType:f.dutyType,onDuty:f.onDuty,offDuty:f.offDuty}))
-    };
-  });
-
+// Payroll aggregates the Core allocation, including trips crossing month
+// boundaries. No second selection of activities or deduction calculation.
+export function projectLayovers({config,trips=[],isFlight}){
   const cfg=normalizeConfig(config);
   const payCur=String(cfg.currency||'').toUpperCase();
   const detail=[];
   let totalPaidHours=0,totalEconomic=0,totalTax=0;
   let outsidePaidHours=0,outsideEconomic=0;
   const totals={hours:0,days:0,nights:0};
-  for(const source of sourceTrips||[]){
-    const trip=normalizeStoredTrip(source);
-    if(!trip||typeof trip!=='object')continue;
+  for(const trip of trips){
+    if(!trip?.quantities||!trip.payrollAmount)continue;
+    const q=trip.quantities;
     const payment=layoverPayment(trip);
     const outside=payment.paidOutsidePayslip;
     const cashAmount=roundMoney(payment.cashAmount);
-    // Retain the first saved unit for older records without typed tier results.
-    const saved={unit:trip.payableUnit||'hours',quantity:trip.payableQuantity??Number(trip.layover||0)/60};
-    const units=trip.tierResults?.length&&trip.tierResults.every(t=>t.unit)?trip.tierResults:[saved];
+    const units=q.tierResults?.length?q.tierResults:[{unit:q.payableUnit,quantity:q.payableQuantity}];
     const paid=units.filter(t=>t.unit==='hours').reduce((n,t)=>n+Number(t.quantity||0),0);
-    const quantityText=trip.tierResults?.length?trip.tierResults.map(t=>t.text).join(' + '):
-      formatPayableText({payableUnit:saved.unit,payableQuantity:saved.quantity,totalPayableMinutes:trip.layover});
-    const totalHours=Number(trip.trip||0)/60;
-    const storedAmount=roundMoney(Number(trip.allowance)||0);
-    const tripTax=outside?0:roundMoney(Number(trip.allowanceTax)||0);
+    const quantityText=q.quantityText;
+    const totalHours=q.totalDurationMinutes/60;
+    const amount=trip.payrollAmount.amount;
+    const tripTax=outside?0:trip.payrollAmount.tax;
 
     const tripCur=String(trip.allowanceCurrency||payCur).toUpperCase();
     const sameCurrency=!payCur||!trip.allowanceCurrency||tripCur===payCur||(tripCur==='DHM'&&payCur==='MAD')||(tripCur==='MAD'&&payCur==='DHM');
     if(sameCurrency)totalTax+=tripTax;
-    const tripAmount=outside?0:storedAmount;
+    const tripAmount=outside?0:amount;
     const outOfPayrollAmount=cashAmount;
     const outOfPayrollCurrency=payment.cashCurrency||tripCur||payCur;
-    if(sameCurrency&&outside){outsidePaidHours+=paid;outsideEconomic+=storedAmount}
+    if(sameCurrency&&outside){outsidePaidHours+=paid;outsideEconomic+=amount}
     else if(sameCurrency){
       totalPaidHours+=paid;
       totalEconomic+=tripAmount;
       for(const tier of units)if(Object.hasOwn(totals,tier.unit))totals[tier.unit]+=Number(tier.quantity)||0;
     }
-    const daily=[{date:String(trip.start||'').slice(0,10),totalTime:totalHours,deduction:Number(trip.duty||0)/60,paidHours:paid}];
+    const daily=[{date:String(trip.start||'').slice(0,10),totalTime:totalHours,deduction:q.deductedMinutes/60,paidHours:paid}];
+    const flights=[],duties=[];
+    for(const f of trip.activities||[]){
+      if(isFlight?.(f)??f.dutyType==='Flight')flights.push({flightNo:f.flightNo,dep:f.dep,arr:f.arr,out:f.out||f.schedOut,in:f.in||f.schedIn});
+      else duties.push({dutyType:f.dutyType,onDuty:f.onDuty,offDuty:f.offDuty});
+    }
     detail.push({
       id:trip.id,start:trip.start,end:trip.end,name:trip.name||'',
-      flights:trip.flights||[],duties:trip.duties||[],daily,totalHours,paidHours:paid,
+      flights,duties,daily,totalHours,paidHours:paid,
       components:[],amount:outside?0:tripAmount,tax:tripTax,
       payslipInclusion:outside?'outside':'included',cashAmount,cashCurrency:trip.cashCurrency||'',
       legacy:false,sameCurrency,outOfPayrollAmount,outOfPayrollCurrency,quantityText
@@ -1139,28 +1123,15 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
   const insertAt=Math.max(0,lines.findIndex(line=>line.id==='fixed-salary')+1);
   lines.splice(insertAt,0,...basisLines);
 
-  // Layovers: consume independent motor result — do not re-rate hours here.
-  if(cfg.layover.enabled||facts.layoverProjection?.trips?.some(t=>t.amount>0)){
-    const layover=facts.layoverProjection||null;
-    if(layover){
-      const amount=roundMoney(Number(layover.totalEconomicAllowance)||0);
-      const tax=roundMoney(Number(layover.tax)||0);
-      lines.push({
-        id:'layover',
-        name:'Layover Allowance',
-        kind:'layover',
-        amount,
-        taxPct:amount?tax/amount*100:0,
-        tax,
-        layover
-      ,quantity:layover.totalPaidHours,quantityFormat:'duration'});
-    }else{
-      // Safe fallback for fixtures without projection object: legacy hours×rate via components.
-      const projected=projectLayovers({config:cfg,trips:facts.trips||[]});
-      const amount=roundMoney(projected.totalEconomicAllowance);
-      const tax=roundMoney(projected.tax);
-      lines.push({id:'layover',name:'Layover Allowance',kind:'layover',quantity:projected.totalPaidHours,quantityFormat:'duration',amount,taxPct:amount?tax/amount*100:0,tax,layover:projected});
-    }
+  const layover=facts.layoverProjection;
+  if(layover&&(cfg.layover.enabled||layover.trips?.some(t=>t.amount>0))){
+    const amount=roundMoney(Number(layover.totalEconomicAllowance)||0);
+    const tax=roundMoney(Number(layover.tax)||0);
+    lines.push({
+      id:'layover',name:'Layover Allowance',kind:'layover',amount,
+      taxPct:amount?tax/amount*100:0,tax,layover,
+      quantity:layover.totalPaidHours,quantityFormat:'duration'
+    });
   }
 
   const gross=roundMoney(lines.reduce((sum,line)=>sum+(Number(line.amount)||0),0));

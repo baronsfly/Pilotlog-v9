@@ -5,11 +5,12 @@ import {layoverPayment} from './layover-settings.mjs';
  */
 
 import {normalizeLayoverSettings, layoverFormVisibility, applyLayoverSettingsToPayrollConfig} from './layover-settings.mjs';
-import {layoverBreakdown, computeLayoverQuantities, formatPayableText, formatDurationText} from './layover-quantities.mjs';
+import {computeLayoverQuantities, formatPayableText, formatDurationText} from './layover-quantities.mjs';
 import {
   isHistoricalLayover,
   toPayrollLayoverInput,
   toPersistedTripRecord,
+  layoverResultFields,
   fromCoreIncludedActivities
 } from './layover-contracts.mjs';
 import {normalizeStoredTrip, projectPayrollLayoverAmount} from './universal-payroll.mjs';
@@ -56,6 +57,7 @@ export function createLayoverEngine({
   currency,
   readTrips,
   listIncludedActivities,
+  activitySnapshot,
   entryById,
   dutyStartMs,
   zoneForAirport,
@@ -77,21 +79,25 @@ export function createLayoverEngine({
     });
   }
 
-  function includedForWindow(start, end){
+  // Share one result across the list, detail and Payroll for the same Core
+  // snapshot. The cache contains no amounts or deductions from stored trips.
+  const computed=new Map();
+  let snapshot;
+  function calculate(start,end,flags={},activities=null,cfg=currentSettings()){
     try{
-      const rows = typeof listIncludedActivities === 'function' ? listIncludedActivities(start, end) : [];
-      return fromCoreIncludedActivities(rows);
-    }catch(error){
-      console.error('layover includedForWindow failed', error);
-      return [];
-    }
-  }
-
-  function calculate(start, end, flags = {}, activities = null){
-    try{
-      const cfg = currentSettings();
-      const acts = activities || includedForWindow(start, end);
       const effectiveFlags={...flags,...layoverPayment(flags)};
+      const source=activitySnapshot?.();
+      if(source!==snapshot){
+        computed.clear();
+        snapshot=source;
+      }
+      const cacheable=source&&activities==null&&flags.id;
+      const key=cacheable&&JSON.stringify([start,end,cfg,flags.off,flags.holiday,
+        flags.homeAirport,flags.layoverAirport,effectiveFlags.paymentMethod,
+        effectiveFlags.cashAmount,effectiveFlags.cashCurrency]);
+      const cached=cacheable&&computed.get(flags.id);
+      if(cached&&cached.key===key)return cached.result;
+      const acts=fromCoreIncludedActivities(activities??listIncludedActivities?.(start,end)??[]);
       const {tiers,...common}=cfg;
       const parts=[];
       for(const [index,tier] of (tiers.length?tiers:[{}]).entries()){
@@ -115,7 +121,18 @@ export function createLayoverEngine({
         included:q.included.filter(row=>row.deducted>0).map(({id,deducted,dutyEndId})=>({id,deducted,dutyEndId})),
         amount:money.amount,tax:money.tax
       }));
-      return {quantities,payrollAmount,settings:cfg,projection:addLayoverProjectionView(quantities,payrollAmount,{currency:cfg.currency})};
+      if(parts.length>1){
+        const entries=new Map(quantities.included.map(row=>[row.id,row]));
+        for(const {q} of parts.slice(1)){
+          for(const row of q.included)if(!entries.has(row.id))entries.set(row.id,row);
+        }
+        quantities.included=[...entries.values()];
+      }
+      quantities.quantityText=quantities.tierResults?.map(t=>t.text).join(' + ')||formatPayableText(quantities);
+      const result={quantities,payrollAmount,settings:cfg,activities:acts,
+        projection:addLayoverProjectionView(quantities,payrollAmount,{currency:cfg.currency})};
+      if(cacheable&&!quantities.paymentError)computed.set(flags.id,{key,result});
+      return result;
     }catch(error){
       console.error('layover calculate failed', error);
       throw error;
@@ -123,73 +140,54 @@ export function createLayoverEngine({
   }
 
   function preview(start,end,flags,existing,activities){
-    const old=existing&&normalizeStoredTrip(existing);
-    const payment=layoverPayment(flags);
-    const previous=old&&layoverPayment(old);
-    const unchanged=old&&String(old.start).slice(0,16)===start&&String(old.end).slice(0,16)===end&&
-      !!old.holiday===!!flags.holiday&&!!old.off===!!flags.off&&
-      (old.layoverAirport||'')===(flags.layoverAirport||'')&&
-      (old.homeAirport||flags.homeAirport||'')===(flags.homeAirport||'')&&
-      payment.paidOutsidePayslip===previous.paidOutsidePayslip;
-    if(old&&(old.locked||unchanged)){
-      const chosen=old.locked?previous:payment;
-      const quantities={...old.savedQuantities,totalDurationMinutes:old.trip,totalPayableMinutes:old.layover,
-        payableUnit:old.payableUnit||'hours',payableQuantity:old.payableQuantity??old.layover/60,
-        tierResults:old.tierResults,holiday:old.holiday,off:old.off,...chosen};
-      const payrollAmount={amount:chosen.paidOutsidePayslip?0:old.allowance,currency:old.allowanceCurrency,
-        outOfPayrollAmount:chosen.cashAmount,outOfPayrollCurrency:chosen.cashCurrency};
-      return {preserved:true,quantities,payrollAmount,projection:addLayoverProjectionView(quantities,payrollAmount)};
-    }
-    return calculate(start,end,flags,activities);
+    return calculate(start,end,{...flags,id:existing?.id},activities);
+  }
+
+  function recordFor(input,result,writeStamp){
+    const {quantities:q,payrollAmount:money}=result;
+    return toPersistedTripRecord({
+      ...input,quantities:q,allowance:money.amount,allowanceCurrency:money.currency,
+      cashAmount:q.cashAmount,cashCurrency:q.cashCurrency,stamp:writeStamp
+    });
   }
 
   function buildRecord(input){
-    try{
-      if(input.existing?.locked)throw new Error('This Layover is locked.');
-      const result=preview(input.start,input.end,input,input.existing,input.activities);
-      if(!result)return null;
-      if(result.quantities.paymentError)throw new Error(result.quantities.paymentError);
-      if(result.preserved){
-        const row={...input.existing,...layoverPayment(input),name:input.name,remarks:input.remarks};
-        delete row.notReceived;
-        return stamp?stamp(row):row;
-      }
-      return toPersistedTripRecord({
-        existing: input.existing || null,
-        id: input.id,
-        base: input.base,
-        homeAirport:input.homeAirport,layoverAirport:input.layoverAirport,
-        name: input.name,
-        start: input.start,
-        allowance: result.payrollAmount && Number.isFinite(Number(result.payrollAmount.amount)) ? Number(result.payrollAmount.amount) : null,
-        allowanceCurrency: result.payrollAmount?.currency ?? null,
-        end: input.end,
-        remarks: input.remarks,
-        cashAmount: result.quantities.cashAmount,
-        cashCurrency: result.quantities.cashCurrency,
-        quantities: result.quantities,
-        stamp: stamp || ((row) => row)
-      });
-    }catch(error){
-      console.error('layover buildRecord failed', error);
-      throw error;
-    }
+    if(input.existing?.locked)throw new Error('This Layover is locked.');
+    const result=calculate(input.start,input.end,input,input.activities);
+    if(!result)return null;
+    if(result.quantities.paymentError)throw new Error(result.quantities.paymentError);
+    return recordFor(input,result,stamp);
   }
 
-  // Called only for an actual edit intersecting this trip. The form's
-  // unchanged shortcut applies to remarks/payment edits, never to this path.
+  // Only a local operational change uses the existing trip write path.
   function refreshForActivities(trip,activities){
     if(trip.locked||!trip.start||!trip.end)return trip;
-    const flags={...trip,...layoverPayment(trip)};
-    const updated=calculate(trip.start,trip.end,flags,activities);
+    const updated=calculate(trip.start,trip.end,trip,activities);
     if(!updated)return trip;
-    const {settings,quantities:q,payrollAmount:money}=updated;
-    if(!settings.enabled||q.paymentError||settings.tiers.some(t=>t.deductionBasis==='choose'))return trip;
-    const priced=settings.tiers.every(t=>t.rate!=null);
-    return toPersistedTripRecord({
-      ...trip,existing:trip,quantities:q,allowance:priced?money.amount:null,
-      allowanceCurrency:priced?(money.currency||settings.currency):null
-    });
+    const {settings,quantities}=updated;
+    if(!settings.enabled||quantities.paymentError||settings.tiers.some(t=>t.deductionBasis==='choose'))return trip;
+    return recordFor({...trip,existing:trip},updated);
+  }
+
+  // Reading an existing trip never stamps or writes it. Only its inputs are
+  // used. Its membership and all economic fields come from the same result.
+  function projectTrip(trip,cfg=currentSettings()){
+    if(!trip)return null;
+    const row=normalizeStoredTrip(trip);
+    const result=calculate(row.start,row.end,row,null,cfg);
+    // An incomplete date range must remain accessible for correction.
+    if(!result)return {...row,trip:null,duty:null,layover:null,allowance:null,
+      quantities:null,payrollAmount:null,tierResults:[],activities:[]};
+    const {quantities:q,payrollAmount:money,activities}=result;
+    return {
+      ...row,...layoverResultFields(q,money.amount,money.currency),...layoverPayment(q),
+      includedEntryIds:q.included.map(entry=>entry.id),quantities:q,payrollAmount:money,activities
+    };
+  }
+
+  function projectTrips(trips){
+    const cfg=currentSettings();
+    return (trips??listSaved()).map(trip=>projectTrip(trip,cfg)).filter(Boolean);
   }
 
   function listSaved(){
@@ -199,7 +197,7 @@ export function createLayoverEngine({
 
   function mainCards(nameOf){
     const cfg = currentSettings();
-    return listSaved().map(trip => mainLayoverCard(trip, {
+    return projectTrips().map(trip => mainLayoverCard(trip, {
       name: typeof nameOf === 'function' ? nameOf(trip) : trip.name,
       currency: cfg.currency,
       rate: cfg.rate
@@ -215,19 +213,13 @@ export function createLayoverEngine({
     refreshForActivities,
     listSaved,
     mainCards,
-    details: (trip, name) => {
-      const cfg = currentSettings();
-      return detailsLayoverView(trip, {name, currency: cfg.currency, rate: cfg.rate});
-    },
-    breakdown(trip,activities){
-      const detail=layoverBreakdown(trip,activities,currentSettings(),helpers);
-      return {...detail,entries:includedEntriesView(detail.entries)};
+    details(trip,name){
+      const cfg=currentSettings();
+      const result=projectTrip(trip,cfg);
+      return result&&detailsLayoverView(result,{name,currency:cfg.currency});
     },
     included: (entries, quantities) => includedEntriesView(entries, quantities),
-    pdfRows: (trips) => {
-      const cfg = currentSettings();
-      return pdfLayoverRows(trips, {currency: cfg.currency, rate: cfg.rate});
-    },
+    pdfRows: trips=>pdfLayoverRows(projectTrips(trips),{currency:currentSettings().currency}),
     isHistorical: isHistoricalLayover,
     // Compatibility names used while MAIN is rewired
     calculateTripMetrics(start, end, flags){
@@ -261,11 +253,7 @@ export function createLayoverEngine({
         payrollAmount: money
       };
     },
-    calculateSavedTripProjection(trip){
-      return trip ? {...trip} : null;
-    },
-    calculateSavedTripProjections(trips){
-      return (trips || listSaved()).map(t => ({...t})).filter(Boolean);
-    }
+    calculateSavedTripProjection:trip=>projectTrip(trip),
+    calculateSavedTripProjections:projectTrips
   };
 }

@@ -19,26 +19,25 @@ export function isHistoricalLayover(_tripOrStart){
  * OUT → Payroll: quantities + flags only. Payroll owns money.
  */
 export function toPayrollLayoverInput(trip, quantities){
-  const row = normalizeStoredTrip(trip || {});
-  const q = quantities && quantities.totalPayableMinutes != null ? quantities : null;
-  const payable = Number(q?.totalPayableMinutes ?? row.layover ?? 0) || 0;
+  const q=quantities;
   return {
-    tripId: row.id || '',
-    name: row.name || '',
-    start: row.start || q?.start || '',
-    end: row.end || q?.end || '',
-    totalDurationMinutes: Number(q?.totalDurationMinutes ?? row.trip ?? 0) || 0,
-    totalPayableMinutes: payable,
-    payableUnit: q?.payableUnit || 'hours',
-    payableQuantity: Number(q?.payableQuantity ?? (payable / 60)) || 0,
-    sendPayableToPayroll: q ? q.sendPayableToPayroll === true : !layoverPayment(row).paidOutsidePayslip,
-    paymentMethod: q?.paymentMethod??layoverPayment(row).paymentMethod,
-    paidInCash: !!(q?.paidInCash ?? row.paidInCash),
-    holiday: !!(q?.holiday ?? row.holiday),
-    off: !!(q?.off ?? row.off),
-    cashAmount: Number(row.cashAmount || 0) || 0,
-    cashCurrency: String(row.cashCurrency || '').toUpperCase(),
-    remarks: row.remarks || ''
+    tripId:trip.id||'',name:trip.name||'',start:q.start,end:q.end,
+    totalDurationMinutes:q.totalDurationMinutes,totalPayableMinutes:q.totalPayableMinutes,
+    payableUnit:q.payableUnit,payableQuantity:q.payableQuantity,
+    sendPayableToPayroll:q.sendPayableToPayroll,paymentMethod:q.paymentMethod,
+    paidInCash:q.paidInCash,holiday:q.holiday,off:q.off,
+    cashAmount:q.cashAmount,cashCurrency:q.cashCurrency,remarks:trip.remarks||''
+  };
+}
+
+// The same fields feed the views, monthly aggregation and the existing write path.
+export function layoverResultFields(q,allowance,allowanceCurrency){
+  const amount=Number(allowance)||0;
+  return {
+    trip:q.totalDurationMinutes,duty:q.deductedMinutes,layover:q.totalPayableMinutes,
+    payableUnit:q.payableUnit,payableQuantity:q.payableQuantity,
+    tierResults:q.tierResults,allowanceTax:q.allowanceTax??0,
+    allowance:amount,allowanceCurrency:amount>0?String(allowanceCurrency||'').toUpperCase():''
   };
 }
 
@@ -65,31 +64,16 @@ export function toPersistedTripRecord({
   const q = quantities;
   const payment=layoverPayment({...q,cashAmount,cashCurrency});
   delete prior.notReceived;
-  const storedAllowance = allowance == null
-    ? (Number(prior?.allowance) > 0 ? Number(prior.allowance) : 0)
-    : (Number(allowance) || 0);
-  const storedCurrency = allowanceCurrency == null
-    ? (storedAllowance > 0 ? String(prior?.allowanceCurrency || '').toUpperCase() : '')
-    : (storedAllowance > 0 ? String(allowanceCurrency || prior?.allowanceCurrency || '').toUpperCase() : '');
-
   const record=stamp({
     ...prior,
     homeAirport,layoverAirport,
-    savedQuantities:q?{deduct:q.deduct,deductionBasis:q.deductionBasis,deductedMinutes:q.deductedMinutes,dutySumMinutes:q.dutySumMinutes,flightSumMinutes:q.flightSumMinutes,
-      included:q.included,warnings:q.warnings,zone:q.zone}:null,
     id,
-    includedEntryIds:q?.included?.map(a=>a.id)??prior.includedEntryIds,
+    includedEntryIds:q.included.map(a=>a.id),
     base: String(base || prior?.base || '').toUpperCase(),
     name: String(name ?? prior?.name ?? '').toUpperCase(),
     start,
     end,
-    trip: q?.totalDurationMinutes ?? prior?.trip ?? 0,
-    duty: q?.deductedMinutes ?? prior?.duty ?? 0,
-    layover: q?.totalPayableMinutes ?? prior?.layover ?? 0,
-    payableUnit:q?.payableUnit, payableQuantity:q?.payableQuantity,
-    tierResults:q?.tierResults, allowanceTax:q?.allowanceTax??0,
-    allowance: storedAllowance,
-    allowanceCurrency: storedCurrency,
+    ...layoverResultFields(q,allowance,allowanceCurrency),
     ...payment,
     holiday: !!q?.holiday,
     off: !!q?.off,
@@ -106,13 +90,15 @@ export function toPersistedTripRecord({
  * IN from Core: included activities for deduction display / calc.
  */
 export function fromCoreIncludedActivities(activities = []){
-  return (activities || []).map(activity => ({
+  return (activities || []).filter(a=>a&&!a._deleted&&!a.rosterHidden&&a.activityStatus!=='DRAFT').map(activity => ({
     id: activity.id,
-    date: activity.date || '',
+    date: activity.date || '',flightNo:activity.flightNo||'',
     dutyType: activity.dutyType || '',
     dep: activity.dep || '',
     arr: activity.arr || '',
-    schedBlock: activity.schedBlock, block: activity.block, airTime: activity.airTime,
+    schedBlock: activity.schedBlock, airTime: activity.airTime,
+    // 'block' is the existing Settings key for Total Flight Time.
+    block: Object.hasOwn(activity,'totalFlightTime')?activity.totalFlightTime:activity.block,
     totalDuty: activity.totalDuty, dutyRootId: activity.dutyRootId, dutyControl: activity.dutyControl,
     sim: activity.sim, locked: activity.locked,
     out: activity.out || '',

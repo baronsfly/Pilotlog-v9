@@ -1,10 +1,10 @@
 import {layoverPayment} from './layover-settings.mjs';
 /**
  * Read-only view models (§01 Main, §03 Details, §04 Included, §06 PDF).
- * Screens read the stored layover fields.
+ * Screens format the Core projection.
  */
 
-import {layoverBreakdown, formatDurationText, formatPayableText} from './layover-quantities.mjs';
+import {formatDurationText, formatPayableText} from './layover-quantities.mjs';
 import {normalizeStoredTrip} from './universal-payroll.mjs';
 
 function monthYearFromStart(start){
@@ -25,23 +25,24 @@ function positiveNumber(value){
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Display reads the stored minutes and the stored amount. */
+/** Formatting only. */
 export function resolveLayoverDisplay(trip = {}, opts = {}){
   const row = normalizeStoredTrip(trip) || {};
-  const payableMins = positiveNumber(row.layover);
-  const durationMins = positiveNumber(row.trip);
+  const q=row.quantities;
+  const payableMins=positiveNumber(q?.totalPayableMinutes);
+  const durationMins=positiveNumber(q?.totalDurationMinutes);
   const notReceived = !!row.notReceived;
   const currency = String(row.allowanceCurrency || opts.currency || '').toUpperCase();
   const payment=layoverPayment(row);
-  const amountValue = payment.paidOutsidePayslip ? 0 : positiveNumber(row.allowance);
+  const amountValue = payment.paidOutsidePayslip ? 0 : positiveNumber(row.payrollAmount?.amount);
   const cashText = payment.cashAmount > 0
     ? moneyText(row.cashAmount, row.cashCurrency)
     : '';
   return {
     payableMins,
-    payableText: row.tierResults?.length ? row.tierResults.map(t=>t.text).join(" + ") : row.payableUnit && row.payableQuantity!=null ? formatPayableText({...row,totalPayableMinutes:payableMins}) : formatDurationText(payableMins),
+    payableText:q?.quantityText||'',
     durationMins,
-    durationText: formatDurationText(durationMins),
+    durationText:q?formatDurationText(durationMins):'',
     amountValue,
     amountText: moneyText(amountValue, currency),
     currency,
@@ -72,52 +73,48 @@ export function mainLayoverCard(trip, opts = {}){
   };
 }
 
-// Use the saved deduction only. Older trips can have minutes without a basis.
-function savedDeduction(minutes,label){
-  if(!positiveNumber(minutes))return null;
-  return {label:label||'Deduction',text:'−'+formatDurationText(minutes)};
+function deductionText(minutes){
+  return positiveNumber(minutes)?'−'+formatDurationText(minutes):'';
 }
 
 /** §03 Details */
 export function detailsLayoverView(trip, opts = {}){
-  const row = normalizeStoredTrip(trip) || {};
-  const display = resolveLayoverDisplay(row, opts);
-  const saved=row.savedQuantities;
-  const basis=saved?.deduct;
-  const sum=basis?.duty?saved.dutySumMinutes:basis?.flight?saved.flightSumMinutes:null;
-  const deduction=row.tierResults?.length||(row.payableUnit&&row.payableUnit!=='hours')
-    ?null:savedDeduction(sum??saved?.deductedMinutes??row.duty,basis?.label||(basis?.duty?'Total Duty':''));
+  const row=normalizeStoredTrip(trip)||{};
+  const display=resolveLayoverDisplay(row,opts);
+  const q=row.quantities;
+  const tiers=q?.tierResults||[];
   return {
-    id: row.id,
-    name: opts.name || row.name || 'LAYOVER',
-    start: row.start,
-    end: row.end,
-    totalDuration: display.durationText,
-    deduction,
-    tiers:(row.tierResults||[]).map(t=>({...t,savedDeduction:savedDeduction(t.minutes,t.deduction)})),
-    totalPayableTime: display.payableText,
-    amount: display.amountText,
-    cashReceived: display.cashText,
-    remarks: row.remarks || '',
-    amountFrozen: false,
-    readOnly: false,
-    canEdit: true,
-    canDelete: true
+    id:row.id,name:opts.name||row.name||'LAYOVER',start:row.start,end:row.end,
+    totalDuration:display.durationText,
+    deduction:tiers.length||q?.payableUnit!=='hours'?'':deductionText(q.deductedMinutes),
+    tiers:tiers.map(t=>({...t,deductionText:deductionText(t.minutes)})),
+    totalPayableTime:display.payableText,amount:display.amountText,cashReceived:display.cashText,
+    entries:includedEntriesView(q?.included||[],q),
+    warnings:q?.warnings||[],
+    remarks:row.remarks||'',amountFrozen:false,readOnly:false,canEdit:true,canDelete:true
   };
 }
 
-/** §04 Included Entries — format only positive shares supplied by the Core. */
-export function includedEntriesView(entries = [], quantities = null, deduct = null){
-  const rows=quantities?layoverBreakdown({
-    savedQuantities:{...quantities,deduct:quantities.deduct??deduct},
-    duty:quantities.deductedMinutes,payableUnit:quantities.payableUnit,tierResults:quantities.tierResults
-  },entries,{},{}).entries:entries;
-  return rows.map(entry=>({
-    id:entry.id,date:entry.date||'',dutyType:entry.dutyType||'',
-    from:entry.dep||'',to:entry.arr||'',
-    deductions:(entry.shares||[]).map(d=>savedDeduction(d.minutes,d.label)).filter(Boolean),
-    amount:'',cashReceived:''
-  }));
+/** §04 Each positive duration is formatted in tier order. No second allocation. */
+export function includedEntriesView(entries = [], quantities = null){
+  const tiers=quantities?.tierResults;
+  const rows=entries.map(entry=>({id:entry.id,date:entry.date||'',dutyType:entry.dutyType||'',
+    from:entry.dep||'',to:entry.arr||'',deductions:[],amount:'',cashReceived:''}));
+  if(!tiers?.length){
+    entries.forEach((entry,i)=>{
+      const text=deductionText(entry.deducted);
+      if(text)rows[i].deductions.push(text);
+    });
+  }else{
+    const byId=new Map(rows.map(row=>[row.id,row]));
+    for(const tier of tiers){
+      for(const part of tier.included||[]){
+        const text=deductionText(part.deducted);
+        if(text)byId.get(part.id)?.deductions.push(text);
+      }
+    }
+  }
+  return rows;
 }
 
 /** §06 PDF Layover columns + Out of Payroll */
@@ -148,10 +145,8 @@ export function addLayoverProjectionView(quantities, payrollAmount, opts = {}){
   if(quantities.tierResults){
     quantities.tierResults.forEach((t,i)=>rows.push({label:'Tier '+(i+1)+(t.deduction?' − '+t.deduction+' '+formatDurationText(t.minutes):''),value:t.text,money:moneyText(t.amount,payrollAmount.currency)}));
   }else{
-  const deduct = quantities.deduct || {};
-  if(deduct.duty) rows.push({label: 'Total Duty Sum', value: formatDurationText(quantities.dutySumMinutes), money: ''});
-  if(deduct.flight) rows.push({label: deduct.label, value: formatDurationText(quantities.flightSumMinutes), money: ''});
-  rows.push({label: 'Total Payable Time', value: formatPayableText(quantities), money: ''});
+    if(quantities.deductedMinutes>0)rows.push({label:'Deduction',value:deductionText(quantities.deductedMinutes),money:''});
+    rows.push({label:'Total Payable Time',value:formatPayableText(quantities),money:''});
   }
   const amount = payrollAmount?.amount != null && Number(payrollAmount.amount) > 0
     ? moneyText(payrollAmount.amount, payrollAmount.currency || opts.currency)
