@@ -368,9 +368,27 @@ export function contributionValue(row,item){
   if(Object.prototype.hasOwnProperty.call(item,'minutes'))return readNumber(item.minutes);
   return readNumber(row[item.source]);
 }
+export function creditIsManual(row){
+  return !!(row?.manualFields?.credit||row?.fieldSources?.credit==='manual');
+}
+export function readableStoredCredit(row){
+  if(!row)return null;
+  if(creditIsManual(row)||row.payContributions||row.nightDutyCredit?.minutes){
+    const minutes=primaryMinutes(row);
+    if(minutes!=null)return minutes;
+  }
+  if(Object.prototype.hasOwnProperty.call(row,'credit'))return readNumber(row.credit);
+  return null;
+}
 export function primaryMinutes(row){
+  if(creditIsManual(row)){
+    const manual=readNumber(row?.credit);
+    const saved=readNumber(row?.nightDutyCredit?.minutes);
+    return manual!=null&&saved>0?manual+saved:manual;
+  }
   const time=row?.payContributions?.find(x=>x.method==='time'||x.method==='posTime');
-  const base=time?contributionValue(row,time):readNumber(row?.credit);
+  const contributed=time?contributionValue(row,time):null;
+  const base=contributed!=null?contributed:readNumber(row?.credit);
   // 0059 stored two quantities. Read them without applying current settings or rewriting the record.
   const saved=readNumber(row?.nightDutyCredit?.minutes);
   return base!=null&&saved>0?base+saved:base;
@@ -577,12 +595,18 @@ export function bindContributions(input,previous,settings,deps,selected=null){
   const roleChanged=same&&(trainingRole(previous)!==trainingRole(row)||
     (row.dutyType==='Ground Duty'&&deps.groundSubtype?.(previous)!==deps.groundSubtype?.(row))||
     (row.dutyType==='Standby'&&standbyKindFromEntry(previous)!==standbyKindFromEntry(row)));
-  const legacy=same&&!saved&&previous.activityStatus!=='DRAFT';
-  const manual=row.manualFields?.credit||row.fieldSources?.credit==='manual';
-  // Only an operational edit can attach a missing method to an existing Entry.
-  // Keep all other stored methods and their original per-entry transformations.
-  let items=selected||saved||(legacy?[]:methodsFor(row,settings,deps));
-  if(!selected&&same&&(legacy||saved)){
+  const manual=creditIsManual(row)||creditIsManual(previous);
+  if(manual){
+    if(previous&&readNumber(previous.credit)!=null&&readNumber(row.credit)==null)row.credit=previous.credit;
+    row.manualFields={...(row.manualFields||{}),credit:true};
+    row.fieldSources={...(row.fieldSources||{}),credit:'manual'};
+  }
+  const missingReadable=!manual&&same&&readableStoredCredit(previous)==null;
+  const legacy=same&&!saved&&previous.activityStatus!=='DRAFT'&&!missingReadable;
+  // An existing Entry with no readable credit is assigned the same way as a new Entry,
+  // so preview credit can be stored. Saved readable methods stay on their original rules.
+  let items=selected||(missingReadable?methodsFor(row,settings,deps):saved||(legacy?[]:methodsFor(row,settings,deps)));
+  if(!selected&&same&&(legacy||saved)&&!missingReadable){
     const current=methodsFor(row,settings,deps);
     const wants=item=>{
       if(item.method==='duty')return dutyChanged;
@@ -602,11 +626,11 @@ export function bindContributions(input,previous,settings,deps,selected=null){
   }
   if(refreshDistance&&!items.some(item=>item.source==='distanceNm'))refreshUnpaidDistance();
   if(manual)items=manualCreditContributions(row,items);
-  const keepCredit=(legacy||saved?.length===0)&&!roleChanged&&!manual&&!items.some(item=>item.method==='time'||item.method==='posTime')&&previous.credit!=null;
+  const keepCredit=(legacy||saved?.length===0)&&!roleChanged&&!manual&&!missingReadable&&!items.some(item=>item.method==='time'||item.method==='posTime')&&previous.credit!=null;
   if(keepCredit)row.credit=previous.credit;
 
   const result=[];
-  let refreshNight=!same||!!selected||!!roleChanged;
+  let refreshNight=!same||!!selected||!!roleChanged||missingReadable;
   if(same&&row.dutyType==='Flight'){
     refreshNight=refreshNight||[...nightKeys,'off','on'].some(k=>(row[k]||'')!==(previous[k]||''))||
       (readNumber(row.night)||0)!==(readNumber(previous.night)||0);
@@ -637,13 +661,25 @@ export function bindContributions(input,previous,settings,deps,selected=null){
     }
     result.push(item);
   }
-  if(!manual&&!keepCredit){
-    delete row.credit;
-    if(row.coreInput?.creditDisplay)row.coreInput={...row.coreInput,creditDisplay:''};
-    row.fieldSources={...row.fieldSources,credit:'calculated'};
-  }
   row.payContributions=result;
-  return assignFlightNight(row,previous,deps,refreshNight);
+  const assigned=assignFlightNight(row,previous,deps,refreshNight);
+  if(manual){
+    assigned.credit=readNumber(assigned.credit)??readNumber(previous?.credit)??readNumber(row.credit);
+    assigned.manualFields={...(assigned.manualFields||{}),credit:true};
+    assigned.fieldSources={...(assigned.fieldSources||{}),credit:'manual'};
+    return assigned;
+  }
+  if(keepCredit)return assigned;
+  const minutes=primaryMinutes(assigned);
+  if(minutes!=null){
+    assigned.credit=minutes;
+    assigned.fieldSources={...(assigned.fieldSources||{}),credit:'calculated'};
+  }else{
+    delete assigned.credit;
+    if(assigned.coreInput?.creditDisplay)assigned.coreInput={...assigned.coreInput,creditDisplay:''};
+    assigned.fieldSources={...(assigned.fieldSources||{}),credit:'calculated'};
+  }
+  return assigned;
 }
 
 // Only the closing entry supplies payable duty. Do not infer it from clocks or sessions.

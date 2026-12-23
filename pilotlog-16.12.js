@@ -89,7 +89,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0069'; // stamped by scripts/build.mjs
+const BUILD_ID='0072'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -2030,7 +2030,7 @@ function applyCalendarImport(events){
   const activities=coreActivityRows(),seenActivities=new Set(activities.map(entrySig)),seenDuties=new Set(dutyActivityRows().map(dutySig));let sectors=0,duties=0,other=0,skipped=0;
   events.forEach(ev=>{const c=classifyCalendarSummary(upper(ev.SUMMARY)),z=zuluTimes(ev.DESCRIPTION),date=ev._start.date;if(['ignore','unknown'].includes(c.kind)){skipped++;return}
     if(c.kind==='flight'){
-      const schedOut=z.out||ev._start.time||'',schedIn=z.inn||(ev._end?.time||''),sourceExisting=ev.UID?activities.find(x=>x.source==='calendar'&&x.calendarUid===ev.UID):null,f=stamp({id:sourceExisting?.id||importCoreId(ev.UID?'calendar:'+ev.UID:''),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:'Flight',date,flightNo:composeFlightNo(c.flightNo),dep:c.dep,arr:c.arr,type:'',reg:'',schedOut,schedIn,schedBlock:timeSpanMins(schedOut,schedIn),onDuty:z.report||shiftTime(schedOut,-reportBeforeMins('Flight')),offDuty:z.end||shiftTime(schedIn,checkoutAfterMins('Flight')),out:'',off:'',on:'',in:'',block:null,credit:null,rolePic:appSettings().profileRole==='Captain',role:appSettings().profileRole==='Captain'?'PIC':'SIC',instruction:false,simInstructor:false,simExaminer:false,night:null,sim:'no',ifr:'',pf:'no',approachType:'',dayTakeoffs:0,nightTakeoffs:0,dayLandings:0,nightLandings:0,remarks:'Imported from calendar',source:'calendar',calendarUid:ev.UID||''});
+      const schedOut=z.out||ev._start.time||'',schedIn=z.inn||(ev._end?.time||''),sourceExisting=ev.UID?activities.find(x=>x.source==='calendar'&&x.calendarUid===ev.UID):null,f=stamp(applyAutomaticCredit({id:sourceExisting?.id||importCoreId(ev.UID?'calendar:'+ev.UID:''),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:'Flight',date,flightNo:composeFlightNo(c.flightNo),dep:c.dep,arr:c.arr,type:'',reg:'',schedOut,schedIn,schedBlock:timeSpanMins(schedOut,schedIn),onDuty:z.report||shiftTime(schedOut,-reportBeforeMins('Flight')),offDuty:z.end||shiftTime(schedIn,checkoutAfterMins('Flight')),out:'',off:'',on:'',in:'',block:null,credit:null,rolePic:appSettings().profileRole==='Captain',role:appSettings().profileRole==='Captain'?'PIC':'SIC',instruction:false,simInstructor:false,simExaminer:false,night:null,sim:'no',ifr:'',pf:'no',approachType:'',dayTakeoffs:0,nightTakeoffs:0,dayLandings:0,nightLandings:0,remarks:'Imported from calendar',source:'calendar',calendarUid:ev.UID||''},sourceExisting));
       const existingIndex=activities.findIndex(x=>x.id===f.id);if(existingIndex>=0){activities[existingIndex]=mergeCoreActivities(activities[existingIndex],f);skipped++;return}
       const signature=entrySig(f);if(!seenActivities.has(signature)){activities.push(f);seenActivities.add(signature);sectors++}else skipped++;return;
     }
@@ -2044,7 +2044,7 @@ function applyCalendarImport(events){
       const timingType=sim?'Simulator':positioning?'Positioning':ground?'Ground Duty':'';
       const report=timingType?shiftTime(start,-reportBeforeMins(timingType)):start;
       const release=timingType?shiftTime(end,checkoutAfterMins(timingType)):end;
-      const f=stamp({id:sourceExisting?.id||importCoreId(ev.UID?'calendar:'+ev.UID:''),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:migrated.dutyType,...(migrated.groundDutyType?{groundDutyType:migrated.groundDutyType}:{}),date,flightNo:'',dep:c.dep||'',arr:c.arr||'',type:c.aircraftType||'',reg:'',schedOut:sim||positioning?start:'',schedIn:sim||positioning?end:'',schedBlock:sim||positioning?timeSpanMins(start,end):0,onDuty:report,offDuty:release,totalDuty:timeSpanMins(report,release),out:'',off:'',on:'',in:'',block:null,simulatorTime:sim?timeSpanMins(start,end):null,credit:null,rolePic:false,instruction:false,simInstructor:false,simExaminer:false,night:null,sim:sim?'yes':'no',ifr:'',pf:'no',approachType:'',dayTakeoffs:0,nightTakeoffs:0,dayLandings:0,courseType:ground?upper(ev.SUMMARY||''):'',remarks:`Imported from calendar: ${ev.SUMMARY||''}`,source:'calendar',calendarUid:ev.UID||''});
+      const f=stamp(applyAutomaticCredit({id:sourceExisting?.id||importCoreId(ev.UID?'calendar:'+ev.UID:''),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:migrated.dutyType,...(migrated.groundDutyType?{groundDutyType:migrated.groundDutyType}:{}),date,flightNo:'',dep:c.dep||'',arr:c.arr||'',type:c.aircraftType||'',reg:'',schedOut:sim||positioning?start:'',schedIn:sim||positioning?end:'',schedBlock:sim||positioning?timeSpanMins(start,end):0,onDuty:report,offDuty:release,totalDuty:timeSpanMins(report,release),out:'',off:'',on:'',in:'',block:null,simulatorTime:sim?timeSpanMins(start,end):null,credit:null,rolePic:false,instruction:false,simInstructor:false,simExaminer:false,night:null,sim:sim?'yes':'no',ifr:'',pf:'no',approachType:'',dayTakeoffs:0,nightTakeoffs:0,dayLandings:0,courseType:ground?upper(ev.SUMMARY||''):'',remarks:`Imported from calendar: ${ev.SUMMARY||''}`,source:'calendar',calendarUid:ev.UID||''},sourceExisting));
       const existingIndex=activities.findIndex(x=>x.id===f.id);if(existingIndex>=0){activities[existingIndex]=mergeCoreActivities(activities[existingIndex],f);skipped++;return}
       const signature=entrySig(f);if(!seenActivities.has(signature)){activities.push(initialTrainingCreditSource(f));seenActivities.add(signature);other++}else skipped++;
     }
@@ -2943,7 +2943,7 @@ async function importReviewedScreenshot(){
       const flightNo=r.flightNo?rosterFlightLabel(r.flightNo):'';
       const exists=activities.find(x=>isFlight(x)&&x.date===date&&upper(x.flightNo)===upper(flightNo)&&upper(x.dep)===upper(r.dep)&&upper(x.arr)===upper(r.arr));
       if(exists){duplicates++;continue}
-      activities.push(stamp({id:makeActivityId(),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:'Flight',date,flightNo,dep:upper(r.dep),arr:upper(r.arr),schedOut:r.start||'',schedIn:r.end||'',source:'screenshot'}));
+      activities.push(stamp(applyAutomaticCredit({id:makeActivityId(),recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.PLANNED,dutyType:'Flight',date,flightNo,dep:upper(r.dep),arr:upper(r.arr),schedOut:r.start||'',schedIn:r.end||'',source:'screenshot'})));
       rosterCount++;continue;
     }
 
@@ -7918,7 +7918,7 @@ function persistEntry(lockIt=false){
   if((dutyType==='Flight'||dutyType==='Positioning')&&(!$('dep').value.trim()||!$('arr').value.trim())){alert('Please enter From and To.');return false}
   const id=$('editId').value,fs=entryActivityRows(),existing=id?fs.find(x=>x.id===id):null,rosterEdit=!!(existing&&entryRosterActivityContext?.id===existing.id&&rosterCanEditLockedActivity(existing));
   if(existing?.locked&&!lockIt&&!rosterEdit){alert('This entry is locked. Unlock it before editing.');return false}
-  if(existing&&existing.activityStatus!=='DRAFT'&&!lockIt&&!formUserEdited)return existing;
+  if(existing&&existing.activityStatus!=='DRAFT'&&!lockIt&&!formUserEdited&&creditMinsForEntry(existing)!=null)return existing;
   const f=collectEntry(lockIt?true:(rosterEdit?null:false));
   if(rejectUnacceptedCredit(f))return false;
   const saved=upsertCoreActivity(f);$('editId').value=saved.id;showSavedDistance(saved);markCloudEdited('activities',saved,lockIt?'lock':(existing?'edit':'create'));
@@ -8504,7 +8504,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       if(seen.has(row.sourceRowKey))continue;
       row.id=importCoreId(syncSourceKey(row));
       seen.add(row.sourceRowKey);
-      fresh.push(row);
+      fresh.push(stamp(applyAutomaticCredit(row)));
     }
     if(fresh.length)commitCoreActivities([...coreActivityRows(),...fresh],{operational:true});e.target.value='';await render();markLocalOnlyImport('Roster CSV import');alert(`${imp.length} roster sectors imported`)});
   await loadLegacyLogbookPreferences();

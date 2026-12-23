@@ -2009,9 +2009,8 @@ export function aggregatePayMonth({month,cfg,fs,creditFs,trips},deps){
     });
   });
   const basisTotals=sumPayBasisParts(payParts);
-  // Positioning on its own tariff still appears in Roster, but cannot also earn Flight pay.
-  const separateTime=f=>f.payContributions?.some(item=>item.method==='posTime');
-  const remunerableFlightCredit=monthCreditMins(month,creditFs.filter(f=>!separateTime(f)));
+  // Readable entry credit, including Positioning with its own posTime tariff, stays in Credit H.
+  const remunerableFlightCredit=monthCreditMins(month,creditFs);
   const dutyMinutes=totalDutyMinsForRows(fs);
   const tripMinutes=trips.reduce((n,t)=>n+(Number(t.trip)||0),0);
   const airMins=basisTotals.airMins;
@@ -2020,7 +2019,7 @@ export function aggregatePayMonth({month,cfg,fs,creditFs,trips},deps){
   // Guaranteed Credit: only when checkbox is on AND at least one rig/minimum is chosen — never auto-calc/show when off.
   const guaranteedOn=!!cfg.guaranteed?.enabled&&!!(cfg.guaranteed.dutyRig||cfg.guaranteed.tripRig||cfg.guaranteed.dailyMinimum);
   const units=guaranteedOn?guaranteedUnitsForMonth(month,fs,trips,cfg.guaranteed.perimeter,{
-    ...deps,payrollDutyCreditMins:f=>separateTime(f)?0:payrollDutyCreditMins(f)
+    ...deps,payrollDutyCreditMins
   }):[];
   const guaranteed=guaranteedOn?guaranteedCreditMinutes({
     earnedMinutes:remunerableFlightCredit,
