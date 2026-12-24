@@ -222,7 +222,7 @@ export function initializePayslips({auth,forMonth,nativeMode=false,store=browser
         line.append(name,values,flag);table.append(line);
       };
       for(const item of result.rows){
-        let detail='';if(item.label==='Credit H'&&result.hours!==null)detail=`${Math.floor(result.hours/60)}:${String(result.hours%60).padStart(2,'0')} paid`;
+        let detail='';if(item.label==='Credit H'&&result.hours!==null)detail=`${Math.floor(result.hours/60)}:${String(result.hours%60).padStart(2,'0')} recorded`;
         if(item.label==='Training sectors'&&result.training!==null)detail=`${result.training} sectors paid`;
         if(item.label==='Simulator allowance'&&result.sims!==null)detail=`${result.sims} activities paid`;
         if(item.label==='Layover + Day OFF'){

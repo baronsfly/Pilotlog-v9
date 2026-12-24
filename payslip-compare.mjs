@@ -44,25 +44,9 @@ export function compareIbcPayslip(parsed,p){
   const rows=entries.map(([label,expected,paid])=>({label,expected,paid,
     difference:Number.isFinite(expected)&&Number.isFinite(paid)?Math.round((expected-paid)*100)/100:null}));
   const expected=Number(p.total),paid=parsed.net;
-  const combined=c['3116']??0;
-  const remaining=combined-Number(p.dayOffPay);
-  const hourlyRate=Number(p.st?.layoverRate);
-  const layoverPaidMinutes=remaining>=0&&hourlyRate>0?Math.round(60*remaining/hourlyRate):null;
-  return {rows,expected,paid,layoverPaidMinutes,difference:Number.isFinite(expected)&&Number.isFinite(paid)?Math.round((expected-paid)*100)/100:null,
-    hours:Number.isFinite(c['3012'])?inferCreditMinutes(c['3012'],p.st):null,
+  const recordedCredit=Number(p.creditMins);
+  return {rows,expected,paid,layoverPaidMinutes:null,difference:Number.isFinite(expected)&&Number.isFinite(paid)?Math.round((expected-paid)*100)/100:null,
+    hours:Number.isFinite(recordedCredit)?recordedCredit:null,
     training:Number.isFinite(c['3019'])&&Number(p.st?.trainingRate)>0?c['3019']/Number(p.st.trainingRate):null,
     sims:Number.isFinite(c['3038'])&&Number(p.st?.simAllowance)>0?c['3038']/Number(p.st.simAllowance):null};
-}
-function inferCreditMinutes(pay,settings){
-  let remaining=Number(pay);
-  if(!Number.isFinite(remaining)||remaining<0)return null;
-  const caps=[settings?.t1Max,settings?.t2Max,settings?.t3Max].map(Number),rates=[settings?.t1Rate,settings?.t2Rate,settings?.t3Rate,settings?.t4Rate].map(Number);
-  if(caps.some(x=>!Number.isFinite(x))||rates.some(x=>!Number.isFinite(x)||x<=0))return null;
-  let h=0,previous=0;
-  for(let i=0;i<3;i++){
-    const cap=Math.max(0,caps[i]-previous),portion=Math.min(remaining,cap*rates[i]);
-    h+=portion/rates[i];remaining-=portion;previous=caps[i];
-  }
-  h+=remaining/rates[3];
-  return Math.round(h*60);
 }
