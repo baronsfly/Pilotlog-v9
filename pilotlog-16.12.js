@@ -90,7 +90,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0076'; // stamped by scripts/build.mjs
+const BUILD_ID='0077'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -362,7 +362,11 @@ const {writeCore,databaseValue,load,loadObject}=createWriteCore({
   ensureDatabase:()=>operationalDatabase??=emptyOperationalDatabase(),
   recordsReplacing:directory.replaceRows,touchDatabase:touchOperationalDatabase,
   flushDatabase:flushFlightStore,refreshDuty:refreshOperationalDuties,refreshLayovers:refreshAffectedLayovers,
+  readTrips:()=>operationalDatabase?.values?.[TRIPS_KEY],
+  storeTrips:trips=>writeCore({kind:'values',key:TRIPS_KEY,value:trips}),
+  restoreTrips:trips=>{const db=operationalDatabase;if(db)db.values[TRIPS_KEY]=trips},
   notifyDutyChange:row=>markCloudEdited('activities',row,'duty-recalculate'),
+  notifyTripChange:trip=>markCloudEdited('trips',trip,'edit'),
   businessKeys:BUSINESS_KEYS,arrayKeys:BUSINESS_ARRAY_KEYS,collectionKeys:new Set([TRIPS_KEY,EXPIRY_KEY]),
   touchOperationalDatabase,scheduleFlightPersist,
   receiveRemote:(db,key,value)=>setReceived(db,key,value),mergeLedgers:mergeSyncLedgers,copyJson,ledgerKey:SYNC_LEDGER_KEY,
@@ -1834,7 +1838,7 @@ function layoverIncludedForWindow(start,end){
 }
 function refreshAffectedLayovers(records,prior){
   const trips=databaseValue(TRIPS_KEY,[]);
-  if(!trips?.length)return;
+  if(!trips?.length)return null;
   const keys=['date','dutyType','dep','arr','schedOut','schedIn','out','in','off','on',
     'onDuty','offDuty','schedBlock','block','airTime','totalDuty','dutyRootId','rosterHidden'];
   const changed=[],ids=new Set();
@@ -1850,7 +1854,7 @@ function refreshAffectedLayovers(records,prior){
     }
   }
   for(const [id,row] of prior)if(!ids.has(id)&&available(row))changed.push(row);
-  if(!changed.length)return;
+  if(!changed.length)return null;
   const touched=[];
   const next=trips.map(trip=>{
     if(!trip||trip.locked)return trip;
@@ -1869,10 +1873,8 @@ function refreshAffectedLayovers(records,prior){
     touched.push(saved);
     return saved;
   });
-  if(touched.length){
-    writeCore({kind:'values',key:TRIPS_KEY,value:next});
-    for(const trip of touched)markCloudEdited('trips',trip,'edit');
-  }
+  if(!touched.length)return null;
+  return {changed:true,trips:next,touched};
 }
 function asUtc(value){
   if(value instanceof Date)return Number.isFinite(value.getTime())?value:null;

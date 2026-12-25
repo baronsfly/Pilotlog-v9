@@ -212,14 +212,15 @@ export function createCoreRecords({makeActivityId,recordRevision,entryManualFiel
 // and restore can replace it while this command interface remains in use.
 export function createCoreActivityWriter({
   coreRecords,recordRevision,getDatabase,ensureDatabase,recordsReplacing,
-  touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers
+  touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers,
+  readTrips,storeTrips,restoreTrips,notifyTripChange
 }){
   const {normalizeCoreActivity,normalizeCoreActivityRecords}=coreRecords;
   function commitCoreActivities(rows,{operational=false}={}){
     const db=ensureDatabase();
     const prior=new Map(db.records.map(row=>[row.id,row]));
     const incoming=normalizeCoreActivityRecords(Array.isArray(rows)?rows:[],prior);
-    // Only local operational commands cascade. Restore and replication use saved values.
+    // Duty is prepared by the existing engine before the store. The store itself does not recalculate.
     const prepared=operational&&refreshDuty?refreshDuty(incoming,prior):incoming;
     const next=prepared.map(row=>{
       const old=prior.get(row.id);
@@ -241,18 +242,25 @@ export function createCoreActivityWriter({
     });
     if(next.length===prior.size&&next.every(row=>prior.get(row.id)===row))return false;
     const before=db.records;
+    const tripsCaptured=Boolean(operational&&readTrips);
+    const tripsBefore=tripsCaptured?readTrips():undefined;
     recordsReplacing(before,next,prior);
     db.records=next;
     if(operational){
-      try{refreshLayovers?.(next,prior)}
-      catch(error){
+      try{
+        // Layover uses the prepared activities already placed in memory, then both are stored together.
+        const layover=refreshLayovers?.(next,prior);
+        if(layover?.changed)storeTrips?.(layover.trips);
+        next.forEach((row,i)=>{
+          if(prepared[i]!==incoming[i]&&prior.get(row.id)!==row)notifyDutyChange?.(row);
+        });
+        layover?.touched?.forEach(trip=>notifyTripChange?.(trip));
+      }catch(error){
         recordsReplacing(next,before,new Map(next.map(row=>[row.id,row])));
         db.records=before;
+        if(tripsCaptured)restoreTrips?.(tripsBefore);
         throw error;
       }
-      next.forEach((row,i)=>{
-        if(prepared[i]!==incoming[i]&&prior.get(row.id)!==row)notifyDutyChange?.(row);
-      });
     }
     return touchDatabase();
   }

@@ -5,6 +5,7 @@ import {createDatabaseValues} from './operational-persist.mjs';
 export function createWriteCore({
   coreRecords,recordRevision,getDatabase,ensureDatabase,recordsReplacing,
   touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers,
+  readTrips,storeTrips,restoreTrips,notifyTripChange,
   businessKeys,arrayKeys,collectionKeys,touchOperationalDatabase,scheduleFlightPersist,
   receiveRemote,mergeLedgers,copyJson,ledgerKey,skipSeedKeys,
   replaceDatabase,installDatabase,recoverDatabase
@@ -14,7 +15,8 @@ export function createWriteCore({
   });
   const activities=createCoreActivityWriter({
     coreRecords,recordRevision,getDatabase,ensureDatabase,recordsReplacing,
-    touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers
+    touchDatabase,flushDatabase,refreshDuty,notifyDutyChange,refreshLayovers,
+    readTrips,storeTrips,restoreTrips,notifyTripChange
   });
   const {databaseValue,load,loadObject}=values;
   const {commitCoreActivities,replaceActivitySelection,upsertCoreActivity,removeCoreActivities,
