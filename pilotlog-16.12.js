@@ -15,7 +15,7 @@ import {ACTIVITY_MENU,GROUND_DUTY_SUBTYPES,ACTIVITY_RULES,DUTY_TYPE_ALIASES,cano
 import {createLayoverEngine,normalizeLayoverSettings,layoverFormVisibility,applyLayoverSettingsToPayrollConfig,mainLayoverCard,formatDurationText,formatPayableText} from './modules/layover-engine.mjs';
 import {createLogbookSearch} from './modules/logbook-search.mjs';
 import {createRosterPlanning} from './modules/roster-planning.mjs';
-import {createOperationalPersist,emptyOperationalDatabase,isOperationalDatabase,createDatabaseAdapter,createDatabaseValues} from './modules/operational-persist.mjs';
+import {createOperationalPersist,emptyOperationalDatabase,isOperationalDatabase,createDatabaseAdapter} from './modules/operational-persist.mjs';
 import {createActivityEngine} from './modules/activity-engine.mjs';
 import {flightTimeMethods,bindContributions,needsDistanceSource,copyEntryCredit,positioningFields,creditLabels,nightSettings,nightDutyFacts,rejectNightWindows,trainingRole,creditHoursSettingsFrom} from './modules/activity-credit-assign.mjs';
 import {createDutySessions,zuluDate,reportDate,dateAtOrAfter,dutyActivityStart,activityFinish,controlledDutyMinutes,indexDuties,reconcileDutyEdits} from './modules/duty-sessions.mjs';
@@ -23,7 +23,8 @@ import {createWeeklyRest} from './modules/weekly-rest.mjs';
 import {createFtlLimits} from './modules/ftl-limits.mjs';
 import {createRosterGroups} from './modules/roster-groups.mjs';
 import {nightAtAirport,nightRouteMinutes} from './modules/night-route.mjs';
-import {createCoreRecords,createCoreActivityWriter} from './modules/core-records.mjs';
+import {createCoreRecords} from './modules/core-records.mjs';
+import {createWriteCore} from './modules/write-core.mjs';
 import {createAerolineRoster} from './modules/aeroline-roster.mjs';
 import {createEasaExport} from './modules/easa-export.mjs';
 import {createLogTenSqlite} from './modules/logten-sqlite.mjs';
@@ -89,7 +90,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0075'; // stamped by scripts/build.mjs
+const BUILD_ID='0076'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -253,10 +254,6 @@ function isDutyActivityRecord(x){return false}
 function entryActivityRows(){return coreActivityWhere(isEntryActivityRecord)}
 function rosterFlightRows(rows=coreActivityRows()){return rows.filter(x=>rawCanonicalType(x.dutyType)==='Flight').map(x=>({...x,std:x.schedOut||'',sta:x.schedIn||'',status:activityIncludedInResults(x)?'done':'planned'}))}
 function dutyActivityRows(rows=coreActivityRows()){return rows.filter(x=>isAbsenceType(x.dutyType||'')).map(x=>({...x,type:x.dutyType||'Day Off',report:x.onDuty||'',end:x.offDuty||'',minutes:entryDutyMins(x),notes:x.remarks||''}))}
-const {databaseValue,load,loadObject,setLocalJson,save,saveObject,removeBusinessValue}=createDatabaseValues({
-  getDatabase:()=>operationalDatabase,ensureDatabase:()=>operationalDatabase??=emptyOperationalDatabase(),
-  businessKeys:BUSINESS_KEYS,arrayKeys:BUSINESS_ARRAY_KEYS,collectionKeys:new Set([TRIPS_KEY,EXPIRY_KEY]),touchOperationalDatabase
-});
 const AUTHORITATIVE_ENTRY_FIELDS=['date','flightNo','dep','arr','type','variant','reg','location','schedOut','schedIn','schedBlock','out','off','on','in','block','totalFlightTime','multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','totalInstrument','simulatorTime','simulatorTimeImported','sfiSfe','dualGiven','dualReceived','groundInstruction','stbyTime','credit','totalDuty','timeOverrides','manualFields','fieldSources','rolePic','instruction','examiner','simInstructor','simExaminer','rhs','pf','callFromDayOff','role','seatPosition','trainerType','aerolineTrainerType','approachType','approaches','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','cabinCrew','observerCrew','studentName','remarks','courseType','groundDutyType','delayMinutes','pax','fuelAboard','fuelBurned','fuelMinimum','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','onDuty','offDuty','sectors','locked','manualOverride','creditImported','sim','logtenCustom','customNote','goArounds'];
 function mergeOperationalFlightPair(entry,roster){
   return mergeCoreActivities(normalizeCoreActivity(entry,'entries'),normalizeCoreActivity(roster,'roster'));
@@ -267,7 +264,7 @@ function reconcileOperationalFlightIdentities(){
   const normalized=normalizeCoreActivityRecords(records);merged=Math.max(0,records.length-normalized.length);records=normalized;
   const prior=Array.isArray(operationalDatabase.values?.[RECONCILIATION_REVIEW_KEY])?operationalDatabase.values[RECONCILIATION_REVIEW_KEY]:[];
   const unique=prior.filter(row=>row?.kind!=='ambiguous-flight-link');
-  if(merged||JSON.stringify(prior)!==JSON.stringify(unique)){setLocalJson(RECONCILIATION_REVIEW_KEY,unique);commitCoreActivities(records)}
+  if(merged||JSON.stringify(prior)!==JSON.stringify(unique)){writeCore({kind:'values',key:RECONCILIATION_REVIEW_KEY,value:unique});writeCore({kind:'activities',value:records})}
   return{merged,reviews:0};
 }
 async function replaceOperationalDatabase(database,{keepReplica=true}={}){
@@ -276,7 +273,7 @@ async function replaceOperationalDatabase(database,{keepReplica=true}={}){
   if(keepReplica&&operationalDatabase?.replica162)candidate.replica162=operationalDatabase.replica162;
   candidate.updatedAt=new Date().toISOString();
   if(bootKnown&&!candidate.replica162)candidate.preSync162={known:bootKnown,legacyDirty};
-  await operationalPersist.install(candidate);
+  await writeCore({kind:'install',value:candidate});
   try{markLocalRevision()}catch(error){reportLocalStorageError(error)}
   return operationalDatabase;
 }
@@ -360,13 +357,19 @@ const {ACTIVITY_STATUS,LEGACY_ACTIVITY_FIELDS}=coreRecords;
 const CREW_NAME_FIELDS=['picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name'];
 const ENTRY_CREW_EXTRA_FIELDS=Object.freeze(['instructorName','soName','purserName','attendant1Name','attendant2Name','attendant3Name']);
 const directory=createCrewDirectory({upper,isEntryActivityRecord,CREW_NAME_FIELDS});
-const {commitCoreActivities,replaceActivitySelection,upsertCoreActivity,removeCoreActivities,
-  persistCoreActivities,replaceEntryActivitiesDurable}=createCoreActivityWriter({
+const {writeCore,databaseValue,load,loadObject}=createWriteCore({
   coreRecords,recordRevision,getDatabase:()=>operationalDatabase,
   ensureDatabase:()=>operationalDatabase??=emptyOperationalDatabase(),
   recordsReplacing:directory.replaceRows,touchDatabase:touchOperationalDatabase,
   flushDatabase:flushFlightStore,refreshDuty:refreshOperationalDuties,refreshLayovers:refreshAffectedLayovers,
-  notifyDutyChange:row=>markCloudEdited('activities',row,'duty-recalculate')
+  notifyDutyChange:row=>markCloudEdited('activities',row,'duty-recalculate'),
+  businessKeys:BUSINESS_KEYS,arrayKeys:BUSINESS_ARRAY_KEYS,collectionKeys:new Set([TRIPS_KEY,EXPIRY_KEY]),
+  touchOperationalDatabase,scheduleFlightPersist,
+  receiveRemote:(db,key,value)=>setReceived(db,key,value),mergeLedgers:mergeSyncLedgers,copyJson,ledgerKey:SYNC_LEDGER_KEY,
+  skipSeedKeys:[ENTRY_DRAFT_KEY,ENTRY_DRAFTS_KEY,TRIPS_KEY,EXPIRY_KEY,FX_KEY,PAY_MONTH_KEY,PAY_SETTINGS_KEY,APP_SETTINGS_KEY,SYNC_LEDGER_KEY],
+  replaceDatabase:(value,options)=>replaceOperationalDatabase(value,options),
+  installDatabase:value=>operationalPersist.install(value),
+  recoverDatabase:value=>operationalPersist.recoverFromBackup(value)
 });
 const {crewName,entrySuggestionDb}=directory;
 function refreshEntrySuggestions(){
@@ -625,7 +628,7 @@ function writeConfirmedSettings(key,next){
   if(!settingsWriteConfirmed)throw Error('Choose Yes to save Settings.');
   const hash=settingsContentHash(next);
   if(hash===settingsContentHash(databaseValue(key,null)))return false;
-  return saveObject(key,{...next,_settingsConfirmed:hash});
+  return writeCore({kind:'values-object',key:key,value:{...next,_settingsConfirmed:hash}});
 }
 
 function saveAppSettings(v){
@@ -816,7 +819,7 @@ function eraseEntryField(key){
       const control={...duty.control,state:'OPEN',provisional:false,end:'',endEntryId:'',endBasis:'',minutes:0};
       storeDutyControl(duty.root,dutySequenceFor(duty.root),control,'duty-reopen');
       if($('totalDutyDisplay'))$('totalDutyDisplay').value='';
-      persistCoreActivities().catch(error=>console.error('Duty reset save failed',error));scheduleAutoSync('duty-reopen');
+      writeCore({kind:'flush'}).catch(error=>console.error('Duty reset save failed',error));scheduleAutoSync('duty-reopen');
     }
   }
   if(Object.hasOwn(ENTRY_DURATION_INPUT_IDS,key)||key==='schedOut'||key==='schedIn'){
@@ -1410,12 +1413,12 @@ async function runDutyAction(action){
 async function persistOperationalBatch(before,after){
   const trips=databaseValue(TRIPS_KEY,[]);
   try{
-    commitCoreActivities(after,{operational:true});
-    await persistCoreActivities();
+    writeCore({kind:'activities',value:after,options:{operational:true}});
+    await writeCore({kind:'flush'});
   }catch(error){
-    commitCoreActivities(before);
-    if(databaseValue(TRIPS_KEY,[])!==trips)save(TRIPS_KEY,trips);
-    try{await persistCoreActivities()}catch{}
+    writeCore({kind:'activities',value:before});
+    if(databaseValue(TRIPS_KEY,[])!==trips)writeCore({kind:'values',key:TRIPS_KEY,value:trips});
+    try{await writeCore({kind:'flush'})}catch{}
     throw error;
   }
 }
@@ -1445,7 +1448,7 @@ async function saveDutyChange(first,members,control,oldDuty,selectedId){
   try{await persistOperationalBatch(before,after)}
   catch{throw new Error('Duty was not saved. The previous state has been restored; check storage and try again.')}
   changed.forEach(row=>markCloudEdited('activities',row,'duty-edit'));
-  await persistCoreActivities();
+  await writeCore({kind:'flush'});
   loadEntryToForm(activityById(selectedId));scheduleAutoSync('duty-edit');
 }
 function dutyOn(){return runDutyAction(async()=>{
@@ -1536,7 +1539,7 @@ function storeDutyControl(root,members,control,reason){
   if(root.locked)control.startEntryId=root.id;
   else delete control.startEntryId;
   control={...control,memberIds:members.map(f=>f.id)};
-  for(const f of members){if(f.locked)continue;const row=upsertCoreActivity(stamp(controlledDutyFields(f,root,control)));markCloudEdited('activities',row,reason)}
+  for(const f of members){if(f.locked)continue;const row=writeCore({kind:'activity',value:stamp(controlledDutyFields(f,root,control))});markCloudEdited('activities',row,reason)}
 }
 function applyDutyToEntry(entry){
   const duty=controlledDuty(entry);
@@ -1560,7 +1563,7 @@ function resetControlledDuty(duty){
       ...(row.coreInput?{coreInput:{...row.coreInput,onDuty:'',offDuty:'',totalDutyDisplay:'',dutyStartDate:'',dutyEndDate:''}}:{})},row));
     changed.push(next);return next;
   });
-  commitCoreActivities(after,{operational:true});
+  writeCore({kind:'activities',value:after,options:{operational:true}});
   changed.forEach(row=>markCloudEdited('activities',row,'duty-reset'));
   for(const key of ['onDuty','offDuty','totalDuty']){delete formTimeOverrides[key];delete formManualFields[key];delete formFieldSources[key]}
   formTimeOverrides.onDuty=true;formTimeOverrides.offDuty=true;
@@ -1867,7 +1870,7 @@ function refreshAffectedLayovers(records,prior){
     return saved;
   });
   if(touched.length){
-    save(TRIPS_KEY,next);
+    writeCore({kind:'values',key:TRIPS_KEY,value:next});
     for(const trip of touched)markCloudEdited('trips',trip,'edit');
   }
 }
@@ -2048,7 +2051,7 @@ function applyCalendarImport(events){
       const existingIndex=activities.findIndex(x=>x.id===f.id);if(existingIndex>=0){activities[existingIndex]=mergeCoreActivities(activities[existingIndex],f);skipped++;return}
       const signature=entrySig(f);if(!seenActivities.has(signature)){activities.push(initialTrainingCreditSource(f));seenActivities.add(signature);other++}else skipped++;
     }
-  });commitCoreActivities(activities,{operational:true});reconcileAllDuties();return{sectors,duties,other,skipped}
+  });writeCore({kind:'activities',value:activities,options:{operational:true}});reconcileAllDuties();return{sectors,duties,other,skipped}
 }
 
 /* AeroLINE native roster JSON import */
@@ -2127,7 +2130,7 @@ function dedupeExpiryRecords(input=load(EXPIRY_KEY)){
   }
   return{rows:out,removed};
 }
-function migrateExpirySemanticDuplicates(){const d=dedupeExpiryRecords(load(EXPIRY_KEY));if(d.removed)save(EXPIRY_KEY,d.rows);return d.removed}
+function migrateExpirySemanticDuplicates(){const d=dedupeExpiryRecords(load(EXPIRY_KEY));if(d.removed)writeCore({kind:'values',key:EXPIRY_KEY,value:d.rows});return d.removed}
 function aerolineValidationCategory(code){return aerolineRoster.aerolineValidationCategory(code)}
 function parseAerolineValidations(root){return aerolineRoster.parseAerolineValidations(root)}
 function importAerolineValidations(root){
@@ -2147,7 +2150,7 @@ function importAerolineValidations(root){
     const ok=confirm(`AeroLINE shows a different expiry date for ${v.code}.\n\nCurrent PilotLog expiry: ${displayDate(match.expiry)}\nNew AeroLINE expiry: ${displayDate(v.expiry)}\n\nDo you want to update it?`);
     if(ok){match.expiry=v.expiry;match._updatedAt=new Date().toISOString();updated++}else kept++;
   }
-  const final=dedupeExpiryRecords(rows);save(EXPIRY_KEY,final.rows.map(row=>prior.has(row.id)?stampExpiry(row,prior.get(row.id)):row));return{added,updated,kept:kept+final.removed,emptySkipped,total:validations.length};
+  const final=dedupeExpiryRecords(rows);writeCore({kind:'values',key:EXPIRY_KEY,value:final.rows.map(row=>prior.has(row.id)?stampExpiry(row,prior.get(row.id)):row)});return{added,updated,kept:kept+final.removed,emptySkipped,total:validations.length};
 }
 function parseAerolineRosterObject(payload){return aerolineRoster.parseAerolineRosterObject(payload)}
 function aerolineWithinRange(date,start,end){return aerolineRoster.aerolineWithinRange(date,start,end)}
@@ -2245,7 +2248,7 @@ function applyRosterImport(payload){
   }
   const next=activities.filter(Boolean);
   if(activitiesAdded||activitiesUpdated||staleRemoved)snapshotFlights('before-aeroline-import');
-  commitCoreActivities(next,{operational:true});
+  writeCore({kind:'activities',value:next,options:{operational:true}});
   reconcileOperationalFlightIdentities();reconcileAllDuties();refreshEntrySuggestions();
   return{...parsed,flightsAdded:0,flightsUpdated:0,activitiesAdded,activitiesUpdated,offAdded:0,offUpdated:0,staleRemoved,expiryImport};
 }
@@ -2304,7 +2307,7 @@ function applyLogTenTab(text){
     if(!['Flight','Simulator'].includes(dutyType))other++;
   });
 
-  replaceActivitySelection(isEntryActivityRecord,fs);
+  writeCore({kind:'activity-selection',predicate:isEntryActivityRecord,value:fs});
   reconcileAllDuties();
   return{imported,updated,sims,other,duplicatesRemoved:0}
 }
@@ -2369,10 +2372,10 @@ async function storeLogTenArchive(databaseBytes,manifest={},sourceFileName='LogT
       tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('LogTen archive write aborted'));
     });
   }finally{db.close()}
-  saveObject(LOGTEN_ARCHIVE_META_KEY,{
+  writeCore({kind:'values-object',key:LOGTEN_ARCHIVE_META_KEY,value:{
     storedAt:record.storedAt,sourceFileName:record.sourceFileName,sourceBytes:record.sourceBytes,sourceSha256:record.sourceSha256,
     flightRows:record.flightRows,sqliteTables:record.sqliteTables,dateFrom:record.dateFrom,dateTo:record.dateTo
-  });
+  }});
   return record;
 }
 async function getLogTenArchive(){
@@ -2418,7 +2421,7 @@ function mergeLogTenSupplementalRows(key,kind,rawRows){
     }else{rows.push(kind==='expiry'?stampExpiry(incoming):incoming);imported++}
   }
   if(kind==='expiry')rows=dedupeExpiryRecords(rows).rows;
-  save(key,rows);return{imported,updated,total:Array.isArray(rawRows)?rawRows.length:0};
+  writeCore({kind:'values',key:key,value:rows});return{imported,updated,total:Array.isArray(rawRows)?rawRows.length:0};
 }
 
 async function importLogTenMigrationPackage(file){
@@ -2434,7 +2437,7 @@ async function importLogTenMigrationPackage(file){
   setImportProgress(82,'Preparing import…');await yieldToUi();
   const {rows:fs,imported,updated,protectedMerged,conflicts,removedIds,expiryImport}=commitImport(()=>{
     const result=reconcileLogTenEntries(coreActivityRows(),rawEntries);
-    replaceActivitySelection(isEntryActivityRecord,result.rows);
+    writeCore({kind:'activity-selection',predicate:isEntryActivityRecord,value:result.rows});
     const ids=new Set(coreActivityRows().map(r=>r.logtenUniqueId));
     if(rawEntries.some(r=>r.logtenUniqueId&&!ids.has(r.logtenUniqueId)))throw Error('Incomplete LogTen import');
     return {...result,expiryImport:mergeLogTenSupplementalRows(EXPIRY_KEY,'expiry',parsed.payload.expiry)};
@@ -2558,7 +2561,7 @@ async function restoreFullBackupJsonFile(file){
   const counts=validateFullBackupPayload(payload);
   const ok=confirm(`Restore this PilotLog backup?\n\nVersion: ${payload.version||'unknown'}\nExported: ${payload.exportedAt?displayDateTime(payload.exportedAt):'unknown'}\nUnique operational activities: ${counts.activities}\nLogbook / entry view: ${counts.entries}\nRoster view: ${counts.roster}\nDuty view: ${counts.duties}\nTrips: ${counts.trips}\nExpiry: ${counts.expiry}\n\nCurrent local PilotLog data on this device will be replaced. Nothing will be uploaded automatically.`);
   if(!ok)return false;
-  await installFullBackup(payload,()=>replaceOperationalDatabase(counts.database,{keepReplica:false}));
+  await installFullBackup(payload,()=>writeCore({kind:'replace',value:counts.database,options:{keepReplica:false}}));
   reconcileOperationalFlightIdentities();await flushFlightStore();reconcileAllDuties();markLocalOnlyImport(`Full backup restored locally — ${counts.activities} unique activities`);await render();await renderRoster();renderDuty();renderTrips();renderPayroll();renderSettings();resetEntry(false);
   alert(`Full Backup restored locally.\n\n${counts.activities} unique activities • ${counts.roster} roster • ${counts.trips} trips • ${counts.expiry} expiry records.\n\nAuto Sync is OFF. Review this device before pressing Sync now.`);return true;
 }
@@ -2972,7 +2975,7 @@ async function importReviewedScreenshot(){
     activities.push(initialTrainingCreditSource(obj));entryCount++;
   }
 
-  commitCoreActivities(activities,{operational:true});
+  writeCore({kind:'activities',value:activities,options:{operational:true}});
   reconcileAllDuties();
   
   await render();
@@ -3004,7 +3007,7 @@ function formatPayrollQuantity(line){
   return String(line.quantity);
 }
 function monthExtras(month){const all=loadObject(PAY_MONTH_KEY,{});return {dayOffCount:0,arrears:0,dayOffRemarks:{},...(all[month]||{})}}
-function saveMonthExtras(month,x){if(contentHash(x)===contentHash(monthExtras(month)))return;const all=loadObject(PAY_MONTH_KEY,{});all[month]=x;all._updatedAt=new Date().toISOString();saveObject(PAY_MONTH_KEY,all)}
+function saveMonthExtras(month,x){if(contentHash(x)===contentHash(monthExtras(month)))return;const all=loadObject(PAY_MONTH_KEY,{});all[month]=x;all._updatedAt=new Date().toISOString();writeCore({kind:'values-object',key:PAY_MONTH_KEY,value:all})}
 function payrollSnapshotProjection(p){
   const keys=['fixed','creditMins','nonFlightCreditCount','nonFlightCreditMins','flightPay','training','trainingPay','layMins','layoverPay','sims','simPay','dayOffCount','dayOffPay','arrears','total','netPayroll','contractTarget','grossPayroll','taxableGross','cimrBase','gross','net','tax','currency','netIsEstimate','viewMonth','config','flightCredits','simCredits','groundCredits','officeCredits','positioningCredits','reportDuties','reportTraining','reportAllCreditActivities','dayOffRows','layoverProjection','guaranteed'];
   const result=Object.fromEntries(keys.map(key=>[key,p[key]]));
@@ -3248,7 +3251,7 @@ function requestMonthlyRate(month,from,to){
     if(replica.sent?.[wireKey]||replica.conflicts?.[wireKey])throw Error('Monthly rate under review');
     if((replica.known?.[wireKey]?.rev||0)>confirmedRevision)throw Error('Monthly rate revision changed');
     replica.known[wireKey]={hash:contentHash(rate),rev:confirmedRevision};
-    saveObject(FX_KEY,{...fxStore(),[key]:rate});
+    writeCore({kind:'values-object',key:FX_KEY,value:{...fxStore(),[key]:rate}});
     return rate;
   })().finally(()=>requests.delete(key));
   requests.set(key,task);return task;
@@ -4165,7 +4168,7 @@ function saveExpiryFromForm(options={}){
   },existing);
   const i=rows.findIndex(x=>x.id===id);
   if(i>=0)rows[i]={...rows[i],...item};else rows.push(item);
-  save(EXPIRY_KEY,rows);markCloudEdited('expiry',item,existing?'edit':'create');
+  writeCore({kind:'values',key:EXPIRY_KEY,value:rows});markCloudEdited('expiry',item,existing?'edit':'create');
   renderExpiry();
   scheduleAutoSync('expiry-save');
   updateExpiryPhotoControls();setExpiryEditorLocked(false);expiryBaseline=expiryContent();
@@ -4462,7 +4465,7 @@ function bindExpiryEvents(){
       if(!x)return;
       const next=!x.locked;
       x.locked=next;x._updatedAt=new Date().toISOString();x._syncRev=Number(x._syncRev||0)+1;
-      save(EXPIRY_KEY,rows);markCloudEdited('expiry',x,next?'lock':'unlock');renderExpiry();scheduleAutoSync(next?'expiry-lock':'expiry-unlock');setExpiryEditorLocked(next);
+      writeCore({kind:'values',key:EXPIRY_KEY,value:rows});markCloudEdited('expiry',x,next?'lock':'unlock');renderExpiry();scheduleAutoSync(next?'expiry-lock':'expiry-unlock');setExpiryEditorLocked(next);
       return;
     }
     const edit=e.target.closest('[data-edit-expiry]');
@@ -4478,7 +4481,7 @@ function bindExpiryEvents(){
       if(!confirm('DELETE THIS EXPIRY RECORD?'))return;
       clearTimeout(expiryAutosaveTimer);expiryAutosaveTimer=null;expiryAutosaveId=null;
       markCloudDeleted('expiry',x,{manual:true});
-      save(EXPIRY_KEY,load(EXPIRY_KEY).filter(v=>v.id!==x.id));
+      writeCore({kind:'values',key:EXPIRY_KEY,value:load(EXPIRY_KEY).filter(v=>v.id!==x.id)});
       renderExpiry();
       $('expiryEditorWrap').classList.add('hidden');resetExpiryEditor();
       scheduleAutoSync('expiry-delete');
@@ -4514,7 +4517,7 @@ function bootDataSignature(){
 }
 function localRevision(){return Number(localStorage.getItem(SYNC_LOCAL_REV)||0)}
 function markLocalRevision(){
-  if(bootKnown&&!operationalDatabase.replica162&&!operationalDatabase.preSync162)operationalDatabase.preSync162={known:bootKnown,legacyDirty};
+  if(bootKnown&&!operationalDatabase.replica162&&!operationalDatabase.preSync162)writeCore({kind:'pre-sync',database:operationalDatabase,value:{known:bootKnown,legacyDirty}});
   localStorage.setItem(SYNC_LOCAL_REV,String(localRevision()+1));
   syncDirty();
 }
@@ -4585,7 +4588,7 @@ async function restoreWeeklyBackup(){
   const b=await weeklyBackup();if(!b?.data)return alert('No weekly backup available.');
   if(b.owner&&b.owner!==databaseOwner())return alert('This backup belongs to another account and was not opened.');
   if(!confirm(`Restore weekly backup from ${displayDateTime(b.createdAt)}? Current local PilotLog data will be replaced.`))return false;
-  await replaceOperationalDatabase(migrateSnapshotToOperationalDatabase(b.data),{keepReplica:false});reconcileAllDuties();syncDirty();localStorage.setItem(CLOUD_PENDING_IMPORT_KEY,'Weekly backup restored locally');
+  await writeCore({kind:'replace',value:migrateSnapshotToOperationalDatabase(b.data),options:{keepReplica:false}});reconcileAllDuties();syncDirty();localStorage.setItem(CLOUD_PENDING_IMPORT_KEY,'Weekly backup restored locally');
   await render();renderTrips();renderPayroll();renderSettings();alert('Weekly backup restored locally. Review it before pressing Sync now.');return true;
 }
 async function ensureWeeklyBackupBeforeSync(){const current=await weeklyBackup();if(!current||backupDue(current.createdAt))await createWeeklyBackup(true)}
@@ -4914,7 +4917,7 @@ async function fetchCentralSnapshot(session,meta){
   return reconstructSnapshot(meta,rows);
 }
 function loadSyncLedger(){const rows=load(SYNC_LEDGER_KEY);return Array.isArray(rows)?rows:[]}
-function saveSyncLedger(rows){save(SYNC_LEDGER_KEY,Array.isArray(rows)?rows:[])}
+function saveSyncLedger(rows){writeCore({kind:'values',key:SYNC_LEDGER_KEY,value:Array.isArray(rows)?rows:[]})}
 function syncEngineDeps(){return{
   APP_SETTINGS_KEY,
   EXPIRY_KEY,
@@ -5068,8 +5071,7 @@ async function attachReplica(session,meta,{manual=false,onReceive=()=>{}}={}){
   const sections=snapshotSections();
   if(!existing&&base===meta.revision&&meta.digestFormat===SNAPSHOT_DIGEST_FORMAT&&
      sectionDigest(sections.databaseRecords)===meta.digests.databaseRecords&&sectionDigest(sections.databaseValues)===meta.digests.databaseValues){
-    db.replica162={user:session.user.id,generation:meta.generation,known:baseline(recordMap(db)),cursor:0,sent:{}};
-    delete db.preSync162;localStorage.setItem(SYNC_OWNER,session.user.id);await persistReplica();return db.replica162;
+    writeCore({kind:'replica',database:db,value:{user:session.user.id,generation:meta.generation,known:baseline(recordMap(db)),cursor:0,sent:{}},options:{clearPreSync:true}});localStorage.setItem(SYNC_OWNER,session.user.id);await persistReplica();return db.replica162;
   }
   await ensureWeeklyBackupBeforeSync();
   const snapshot=await fetchCentralSnapshot(session,meta);
@@ -5081,14 +5083,14 @@ async function attachReplica(session,meta,{manual=false,onReceive=()=>{}}={}){
     const incoming=[...new Set([...localMap.keys(),...remoteMap.keys()])]
       .filter(key=>!pendingKeys.has(key)&&outboundSettingsAllowed(key,remoteMap.get(key))&&replicaHash(key,localMap.get(key))!==replicaHash(key,remoteMap.get(key)));
     await requireProtectedDownloadConfirmation(session,manual,incoming);
-    for(const key of incoming)if(setReceived(db,key,remoteMap.get(key)??null))onReceive(key);
+    for(const key of incoming)if(writeCore({kind:'sync-receive',database:db,key:key,value:remoteMap.get(key)??null}))onReceive(key);
     const conflicts={};
     for(const [key,item] of Object.entries(existing.conflicts||{})){
       if(!pendingKeys.has(key)||storedHash(recordMap(db).get(key))===storedHash(item.value))continue;
       const [kind]=JSON.parse(key),here=recordMap(db).get(key);
       if(kind==='activity'){
         const winner=latestSavedActivity(here,item.value);
-        if(winner){if(winner===item.value&&setReceived(db,key,item.value))onReceive(key);continue}
+        if(winner){if(winner===item.value&&writeCore({kind:'sync-receive',database:db,key:key,value:item.value}))onReceive(key);continue}
       }
       conflicts[key]=item;
     }
@@ -5132,24 +5134,19 @@ async function attachReplica(session,meta,{manual=false,onReceive=()=>{}}={}){
     if(kind==='activity'&&db.localForms?.[id])throw Error('Conflict: local entry draft '+id+' retained during upgrade.');
   }
   const openId=$('editId')?.value;
-  for(const key of incoming)if(setReceived(db,key,remoteMap.get(key)??null))onReceive(key);
+  for(const key of incoming)if(writeCore({kind:'sync-receive',database:db,key:key,value:remoteMap.get(key)??null}))onReceive(key);
   if(openId&&incoming.includes(JSON.stringify(['activity',openId]))){
     const row=db.records.find(r=>r.id===openId);
     if(row)loadEntryToForm(row,{rosterActivity:entryReturnContext?.view==='rosterView'});else resetEntry(false);
   }
-  if(!base){
-    const ids=new Set(db.records.map(row=>row.id));
-    for(const row of remote.records)if(row.activityStatus==='DRAFT'&&!ids.has(row.id)){db.records.push(row);ids.add(row.id)}
-  }
-  const history=remote.values[SYNC_LEDGER_KEY];
-  if(Array.isArray(history))db.values[SYNC_LEDGER_KEY]=mergeSyncLedgers(db.values[SYNC_LEDGER_KEY],history);
+  if(!base)writeCore({kind:'sync-drafts',database:db,value:remote.records});
+  writeCore({kind:'sync-ledger',database:db,value:remote.values[SYNC_LEDGER_KEY]});
   // Legacy non-replicated archives/settings can seed an empty device once.
-  for(const [k,v] of Object.entries(remote.values))if(db.values[k]===undefined&&![ENTRY_DRAFT_KEY,ENTRY_DRAFTS_KEY,TRIPS_KEY,EXPIRY_KEY,FX_KEY,PAY_MONTH_KEY,PAY_SETTINGS_KEY,APP_SETTINGS_KEY,SYNC_LEDGER_KEY].includes(k))db.values[k]=copyJson(v);
+  writeCore({kind:'sync-seed',database:db,value:remote.values});
   return installReplicaBaseline(db,session,meta,known,conflicts);
 }
 async function installReplicaBaseline(db,session,meta,known,conflicts){
-  delete db.preSync162;
-  db.replica162={user:session.user.id,generation:meta.generation,known,cursor:0,sent:{},conflicts};
+  writeCore({kind:'replica',database:db,value:{user:session.user.id,generation:meta.generation,known,cursor:0,sent:{},conflicts},options:{clearPreSync:true}});
   localStorage.setItem(CLOUD_BASE_REV_KEY,String(meta.revision));
   localStorage.setItem(SYNC_OWNER,session.user.id);
   await persistReplica();
@@ -5162,7 +5159,7 @@ async function syncRecordChanges(session,meta,manual){
   let received=false, settingsChanged=false;
   const onReceive=key=>{received=true;if(settingsWireKeys.has(key))settingsChanged=true};
   const state=await attachReplica(session,meta,{manual,onReceive});
-  const receive=(db,key,value)=>{if(setReceived(db,key,value))onReceive(key)};
+  const receive=(db,key,value)=>{if(writeCore({kind:'sync-receive',database:db,key:key,value:value}))onReceive(key)};
   const initialLocal=recordMap(operationalDatabase);
   let cleared=false;
   for(const bag of [state.sent,state.conflicts??={}])for(const [key,item] of Object.entries(bag)){
@@ -5237,14 +5234,14 @@ async function syncRecordChanges(session,meta,manual){
           const open=$('editId')?.value===recordId&&!$('addView')?.classList.contains('hidden');
           if(decision.deleted){
             if(open)refreshOpen=true;
-            if(operationalDatabase.localForms)delete operationalDatabase.localForms[recordId];
+            writeCore({kind:'draft-delete',id:recordId});
             receive(operationalDatabase,key,null);
             state.known[key]={hash:contentHash(null),rev};
           }else if(decision.winner===localRow){
             state.known[key]={hash,rev};
           }else if(decision.winner){
             if(open)refreshOpen=true;
-            if(operationalDatabase.localForms)delete operationalDatabase.localForms[recordId];
+            writeCore({kind:'draft-delete',id:recordId});
             receive(operationalDatabase,key,decision.winner);
             state.known[key]={hash:contentHash(decision.winner),rev};
           }
@@ -5327,7 +5324,7 @@ async function syncRecordChanges(session,meta,manual){
         receive(operationalDatabase,key,item.value);
         const [kind,id]=JSON.parse(key);
         if(kind==='activity'){
-          if(operationalDatabase.localForms)delete operationalDatabase.localForms[id];
+          writeCore({kind:'draft-delete',id});
           if($('editId')?.value===id){if(item.value)loadEntryToForm(item.value);else resetEntry(false)}
         }
       }
@@ -5440,7 +5437,7 @@ async function performAccountSwitch(nextUserId){
   if(before!==sectionDigest(operationalDatabase))throw Error('Local changes occurred during the account switch. Retry.');
   const transition={before,after:sectionDigest(candidate),owner:decision.owner,sync:decision.sync};
   localStorage.setItem(ACCOUNT_SWITCH_KEY,JSON.stringify(transition));
-  try{await operationalPersist.install(candidate)}
+  try{await writeCore({kind:'install',value:candidate})}
   catch(error){localStorage.removeItem(ACCOUNT_SWITCH_KEY);throw error}
   try{recoverAccountSwitch()}catch(error){location.reload();throw error}
   try{bootKnown=operationalDatabase.replica162?.known||baseline(recordMap(operationalDatabase))}catch{bootKnown=null}
@@ -6306,7 +6303,7 @@ function renderLogbookSearchStats(rows,total){
 async function lockAllLogbookEntries(){
   const rows=entryActivityRows(),targets=rows.filter(f=>isCompletedLogbookEntry(f)&&!f.locked),count=targets.length;if(!count){alert('All Logbook entries are already locked.');return}
   if(!confirm(`Lock all Logbook entries?\n\n${count.toLocaleString('en-US')} unlocked entr${count===1?'y':'ies'} will be locked.\nOnly the lock state will change; flight data will not be modified.`))return;
-  const ids=new Set(targets.map(x=>x.id)),now=new Date().toISOString(),updated=rows.map(x=>ids.has(x.id)?{...x,locked:true,_syncRev:recordRevision(x)+1,_updatedAt:now}:x);await replaceEntryActivitiesDurable(updated);await flushFlightStore();markCloudCollectionEdited('activities','lock-all',{count});scheduleAutoSync('lock-all-entries');renderEntriesSafe();alert(`${count.toLocaleString('en-US')} Logbook entr${count===1?'y':'ies'} locked.`);
+  const ids=new Set(targets.map(x=>x.id)),now=new Date().toISOString(),updated=rows.map(x=>ids.has(x.id)?{...x,locked:true,_syncRev:recordRevision(x)+1,_updatedAt:now}:x);await writeCore({kind:'entry-activities',value:updated});await flushFlightStore();markCloudCollectionEdited('activities','lock-all',{count});scheduleAutoSync('lock-all-entries');renderEntriesSafe();alert(`${count.toLocaleString('en-US')} Logbook entr${count===1?'y':'ies'} locked.`);
 }
 
 function logbookMonthOf(row){return String(row?.date||'').slice(0,7)}
@@ -6618,8 +6615,8 @@ async function addRosterOff(date){
   const existing=rows.find(f=>isDayOff(f));
   if(existing){openRosterDutyModule(existing.id);return}
   if(rows.length&&!confirm(`There are already activities on ${displayDate(date)}. Add an OFF without changing those activities?`))return;
-  const row=upsertCoreActivity(stamp({id:makeActivityId(),date,dutyType:'Day Off',recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.COMPLETED,source:'manual',manualOverride:true,locked:false,remarks:'',completedAt:new Date().toISOString()}));
-  markCloudEdited('activities',row,'create');await persistCoreActivities();
+  const row=writeCore({kind:'activity',value:stamp({id:makeActivityId(),date,dutyType:'Day Off',recordKind:'activity',activityCategory:'OPERATIONAL',activityStatus:ACTIVITY_STATUS.COMPLETED,source:'manual',manualOverride:true,locked:false,remarks:'',completedAt:new Date().toISOString()})});
+  markCloudEdited('activities',row,'create');await writeCore({kind:'flush'});
   await renderRoster();scheduleAutoSync('roster-add-off');
 }
 let entryRosterActivityContext=null;
@@ -6686,7 +6683,7 @@ async function deleteRosterDutyActivities(ids,options={}){
     ?`Delete ${label}?\n\nPilotLog uses ONE Core database. ${completed.length} completed ${completed.length===1?'activity is':'activities are'} already part of the Logbook. Deleting ${label} will therefore also remove the same Core record${targets.length===1?'':'s'} from Logbook, Totals, Payroll and Trips.\n\nThe deletion is recorded as a tombstone so the removed duty does not return on sync. Continue?`
     :`Delete ${label}?\n\nPilotLog uses ONE Core database. This removes the same Core ${targets.length===1?'activity':'activities'} from the Roster and from Totals, Payroll and Trips where applicable. ${targets.some(isFlight)?'Any planned flight sectors in this duty will be removed together. ':''}There is no separate Logbook copy.\n\nThe deletion is recorded as a tombstone so the removed duty does not return on sync. Continue?`;
   if(!confirm(warning))return false;
-  targets.forEach(x=>markCloudDeleted('activities',x,{manual:true}));removeCoreActivities(x=>idSet.has(String(x.id||'')),{manual:true});await persistCoreActivities();reconcileAllDuties();
+  targets.forEach(x=>markCloudDeleted('activities',x,{manual:true}));writeCore({kind:'activity-remove',predicate:x=>idSet.has(String(x.id||'')),options:{manual:true}});await writeCore({kind:'flush'});reconcileAllDuties();
   clearEntryRosterActivityContext();setEntryReturnContext(null);await render();await renderRoster();renderDuty();renderTrips();renderPayroll();show('rosterView');scheduleAutoSync('roster-delete');return true;
 }
 async function deleteRosterEntryActivity(){
@@ -6697,7 +6694,7 @@ async function deleteRosterEntryActivity(){
 async function clearImportedRosterData(){
   const activities=coreActivityRows(),removed=activities.filter(x=>x?.aerolineRosterPlanned&&!x.locked&&!Object.values(x.manualFields||{}).some(Boolean)&&!Object.values(x.timeOverrides||{}).some(Boolean)&&x.activityStatus!==ACTIVITY_STATUS.COMPLETED),removedFlights=removed.filter(isFlight).length,removedEntries=removed.filter(x=>!isFlight(x)&&!isDutyActivityRecord(x)).length,removedDuties=removed.filter(isDutyActivityRecord).length;
   removed.forEach(x=>{if(x.id)markCloudDeleted('activities',x,{includeSource:false,manual:true})});
-  removeCoreActivities(x=>removed.some(r=>r.id===x.id),{manual:true});await persistCoreActivities();
+  writeCore({kind:'activity-remove',predicate:x=>removed.some(r=>r.id===x.id),options:{manual:true}});await writeCore({kind:'flush'});
   const currentSource=String($('entrySourceDisplay')?.dataset.source||'').toLowerCase();
   if(currentSource==='aeroline'||currentSource==='roster'){clearEntryDraft();resetEntry()}
   reconcileAllDuties();return{roster:removedFlights,entries:removedEntries,duties:removedDuties};
@@ -7044,16 +7041,16 @@ async function toggleEntryLock(){
   let existing=activityById($('editId').value);if(!existing)return;
   if(existing.locked){
     if(!confirm('Unlock this entry and allow editing?'))return;
-    const saved=upsertCoreActivity(stamp({...existing,locked:false}));markCloudEdited('activities',saved,'unlock');
-    await persistCoreActivities();loadEntryToForm(saved,{rosterActivity:entryReturnContext?.view==='rosterView'});scheduleAutoSync('unlock-entry');return;
+    const saved=writeCore({kind:'activity',value:stamp({...existing,locked:false})});markCloudEdited('activities',saved,'unlock');
+    await writeCore({kind:'flush'});loadEntryToForm(saved,{rosterActivity:entryReturnContext?.view==='rosterView'});scheduleAutoSync('unlock-entry');return;
   }
   if(!confirm('Lock this entry? Its data will be protected from accidental editing.'))return;
   const suggested=carryCrewToRosterFlight(carryAircraftToAerolineReturn(existing));
-  if(contentHash(suggested)!==contentHash(existing)&&!formUserEdited)upsertCoreActivity(stamp(suggested));
+  if(contentHash(suggested)!==contentHash(existing)&&!formUserEdited)writeCore({kind:'activity',value:stamp(suggested)});
   saveEntryDraft();existing=activityById(existing.id);
   // Locking existing records changes protection, not their operational/source values.
-  const saved=existing.activityStatus===ACTIVITY_STATUS.DRAFT?persistEntry(true):upsertCoreActivity(stamp({...existing,locked:true}));
-  if(!saved)return;markCloudEdited('activities',saved,'lock');await persistCoreActivities();
+  const saved=existing.activityStatus===ACTIVITY_STATUS.DRAFT?persistEntry(true):writeCore({kind:'activity',value:stamp({...existing,locked:true})});
+  if(!saved)return;markCloudEdited('activities',saved,'lock');await writeCore({kind:'flush'});
   loadEntryToForm(saved,{rosterActivity:entryReturnContext?.view==='rosterView'});show('addView');scheduleAutoSync('lock-entry');
 }
 const nextFieldIds=[...nextTimeKeys,'standbyType','simulatorRole'];
@@ -7186,16 +7183,15 @@ function saveEntryDraft(){
   const existing=activityById($('editId').value);
   if(!existing)return existing;
   if(!formUserEdited||coreFormSignature()===lastCoreInputSignature)return existing;
-  if(existing.locked){lastCoreInputSignature=coreFormSignature();formUserEdited=false;persistCoreActivities().catch(error=>console.error('Duty edit save failed',error));return activityById(existing.id)}
+  if(existing.locked){lastCoreInputSignature=coreFormSignature();formUserEdited=false;writeCore({kind:'flush'}).catch(error=>console.error('Duty edit save failed',error));return activityById(existing.id)}
   const signature=coreFormSignature();
   savingCoreInput=true;
   try{
     if(existing.activityStatus!=='DRAFT'&&!validEntryForSilentSave()){
-      const forms=operationalDatabase.localForms??={};
-      forms[existing.id]={nightDutyCredit:formNightCredit,input:Object.fromEntries(ENTRY_DRAFT_FIELDS.map(k=>[k,$(k)?.type==='checkbox'?$(k).checked:$(k)?.value])),time:{...formTimeOverrides},manual:{...formManualFields},sources:{...formFieldSources}};
-      lastCoreInputSignature=signature;scheduleFlightPersist();return existing;
+      writeCore({kind:'draft-put',id:existing.id,value:{nightDutyCredit:formNightCredit,input:Object.fromEntries(ENTRY_DRAFT_FIELDS.map(k=>[k,$(k)?.type==='checkbox'?$(k).checked:$(k)?.value])),time:{...formTimeOverrides},manual:{...formManualFields},sources:{...formFieldSources}}});
+      lastCoreInputSignature=signature;return existing;
     }
-    if(operationalDatabase.localForms)delete operationalDatabase.localForms[existing.id];
+    writeCore({kind:'draft-delete',id:existing.id});
     const f=collectEntry();
     if(rejectUnacceptedCredit(f))return null;
     f.activityStatus=existing.activityStatus;f.completedAt=existing.completedAt||'';
@@ -7205,7 +7201,7 @@ function saveEntryDraft(){
       if(id==='customFunctionActive'||id==='customFunctionDuration')return; // Stored directly on the Entry.
       const el=$(id);if(el)f.coreInput[id]=el.type==='checkbox'?el.checked:el.value;
     });
-    const saved=upsertCoreActivity(f);
+    const saved=writeCore({kind:'activity',value:f});
     if(saved.dutyRootId||existing.dutyRootId){
       setDurationPicker($('totalDutyDisplay'),saved.totalDuty??null);
       if(!formTimeOverrides.onDuty)$('onDuty').value=saved.onDuty||'';
@@ -7213,7 +7209,7 @@ function saveEntryDraft(){
     }
     showSavedDistance(saved);showMethodCredits(saved);refreshEntrySuggestions();
     lastCoreInputSignature=coreFormSignature();formUserEdited=false;markCloudEdited('activities',saved,'edit');
-    persistCoreActivities().catch(()=>{$('entryLockStatus').textContent='Saving failed. Keep this page open and try again.'});
+    writeCore({kind:'flush'}).catch(()=>{$('entryLockStatus').textContent='Saving failed. Keep this page open and try again.'});
     scheduleAutoSync('activity-input');return saved;
   }catch(error){$('entryLockStatus').textContent='Saving failed. Keep this page open and try again.';console.error('Core autosave failed',error);return null}finally{savingCoreInput=false}
 }
@@ -7229,8 +7225,8 @@ function beginCoreActivity(type,crewSource=null){
   const row={id,recordKind:'activity',activityStatus:'DRAFT',source:'manual',dutyType:migrated.dutyType,...(migrated.groundDutyType?{groundDutyType:migrated.groundDutyType}:{}),date:$('date').value||today(),...(migrated.dutyType==='Flight'?{manualDutyMode:true,type:upper(crewSource?.type||''),variant:upper(crewSource?.variant||''),rolePic:appSettings().profileRole==='Captain',role:appSettings().profileRole==='Captain'?'PIC':'SIC'}:{}),...(crew?{...crew,crewCarryApplied:true}:{})};
   const initial=initialTrainingCreditSource(row);
   if(initial.fieldSources?.credit)formFieldSources.credit=initial.fieldSources.credit;
-  upsertCoreActivity(open?controlledDutyFields(initial,open,open.dutyControl):initial);
-  if(open){const root=stamp({...open,dutyControl:{...open.dutyControl,memberIds:[...new Set([...(open.dutyControl.memberIds||[]),open.id,id])]}});upsertCoreActivity(root);markCloudEdited('activities',root,'duty-member');$('onDuty').value=hhmm(new Date(open.dutyControl.start))}
+  writeCore({kind:'activity',value:open?controlledDutyFields(initial,open,open.dutyControl):initial});
+  if(open){const root=stamp({...open,dutyControl:{...open.dutyControl,memberIds:[...new Set([...(open.dutyControl.memberIds||[]),open.id,id])]}});writeCore({kind:'activity',value:root});markCloudEdited('activities',root,'duty-member');$('onDuty').value=hhmm(new Date(open.dutyControl.start))}
   if(migrated.dutyType==='Flight'){$('offDuty').value='';$('totalDutyDisplay').value=''}
   if(migrated.groundDutyType&&$('groundDutyType'))$('groundDutyType').dataset.keepValue=migrated.groundDutyType;
   if(crew)applyCrewToForm(crew);
@@ -7446,8 +7442,8 @@ function confirmPossibleDayOffPaid(){
   const r=activityById(rid);if(!r?.aerolinePossibleDayOffPaid||r.dayOffPaidPromptDismissed)return true;
   const reason=r.aerolineDayOffPaidSignal||'AeroLINE roster change';
   const yes=confirm(`Possible Day Off Paid detected for ${displayDate(r.date)}.\n\nSignal: ${reason}.\n\nMark “Called to work from a scheduled day off”?`);
-  if(yes){$('callFromDayOff').checked=true;r.dayOffPaidPromptConfirmed=true;r._syncRev=recordRevision(r)+1;r._updatedAt=new Date().toISOString();upsertCoreActivity(r);markCloudEdited('activities',r,'edit');return true}
-  r.dayOffPaidPromptDismissed=true;r._syncRev=recordRevision(r)+1;r._updatedAt=new Date().toISOString();upsertCoreActivity(r);markCloudEdited('activities',r,'edit');return true;
+  if(yes){$('callFromDayOff').checked=true;r.dayOffPaidPromptConfirmed=true;r._syncRev=recordRevision(r)+1;r._updatedAt=new Date().toISOString();writeCore({kind:'activity',value:r});markCloudEdited('activities',r,'edit');return true}
+  r.dayOffPaidPromptDismissed=true;r._syncRev=recordRevision(r)+1;r._updatedAt=new Date().toISOString();writeCore({kind:'activity',value:r});markCloudEdited('activities',r,'edit');return true;
 }
 function collectEntry(lockedOverride=null){
   const c=calcEntry(),dutyType=canonicalDutyType($('dutyTypeFlight').value||'Flight'),id=$('editId').value||makeActivityId(),existing=activityById(id);
@@ -7821,7 +7817,7 @@ function applyAcarsPrint(){
     }
     return applyAutomaticCredit(copy,row);
   });
-  commitCoreActivities(next,{operational:true});
+  writeCore({kind:'activities',value:next,options:{operational:true}});
   const openId=$('editId')?.value;
   const open=openId&&byId.get(openId);
   if(open&&!$('addView')?.classList.contains('hidden')){
@@ -7920,7 +7916,7 @@ function persistEntry(lockIt=false){
   if(existing&&existing.activityStatus!=='DRAFT'&&!lockIt&&!formUserEdited&&creditMinsForEntry(existing)!=null)return existing;
   const f=collectEntry(lockIt?true:(rosterEdit?null:false));
   if(rejectUnacceptedCredit(f))return false;
-  const saved=upsertCoreActivity(f);$('editId').value=saved.id;showSavedDistance(saved);markCloudEdited('activities',saved,lockIt?'lock':(existing?'edit':'create'));
+  const saved=writeCore({kind:'activity',value:f});$('editId').value=saved.id;showSavedDistance(saved);markCloudEdited('activities',saved,lockIt?'lock':(existing?'edit':'create'));
   reconcileAllDuties();refreshEntrySuggestions();saveEntryDraft();scheduleAutoSync(lockIt?'lock-entry':'save-entry');return saved;
 }
 
@@ -8032,7 +8028,7 @@ async function repairCore105FromLegacySources(){
     const before=JSON.stringify(normalizeCoreActivityRecords(current));
     const merged=normalizeCoreActivityRecords([...current,...recoveredEntries]);
     const after=JSON.stringify(merged);
-    if(before!==after){commitCoreActivities(merged);changed++;recovered=recoveredEntries.length}
+    if(before!==after){writeCore({kind:'activities',value:merged});changed++;recovered=recoveredEntries.length}
   }
   /* Repair already-migrated rows even when the legacy Entry snapshot is unavailable. */
   const repaired=coreActivityRows().map(row=>{
@@ -8058,7 +8054,7 @@ async function repairCore105FromLegacySources(){
     }
     return r;
   });
-  if(changed||recovered)commitCoreActivities(repaired);
+  if(changed||recovered)writeCore({kind:'activities',value:repaired});
   /* Trips were stored separately in 10.0. If the new DB has none/fewer, merge the legacy values back in. */
   {
     const legacyTrips=legacyLocalJson(TRIPS_KEY,[]),currentTrips=databaseValue(TRIPS_KEY,[]);
@@ -8071,10 +8067,10 @@ async function repairCore105FromLegacySources(){
         if(!prior){byId.set(k,normalizeStoredTrip(t));tripRecovered++}
         else byId.set(k,normalizeStoredTrip({...t,...prior}));
       }
-      if(tripRecovered){setLocalJson(TRIPS_KEY,[...byId.values()]);changed++}
+      if(tripRecovered){writeCore({kind:'values',key:TRIPS_KEY,value:[...byId.values()]});changed++}
     }
   }
-  await persistCoreActivities();
+  await writeCore({kind:'flush'});
   localStorage.setItem(CORE_105_RECOVERY_KEY,'done');
   return{changed,recovered,tripRecovered};
 }
@@ -8120,7 +8116,7 @@ async function repairCore107SupplementalFromLegacy(){
     if(Array.isArray(r.approaches)&&r.approaches.length&&!r.approachType)r.approachType=upper(r.approaches[0]?.type||'');
     return r;
   });
-  if(changed){commitCoreActivities(repaired);await persistCoreActivities()}
+  if(changed){writeCore({kind:'activities',value:repaired});await writeCore({kind:'flush'})}
   localStorage.setItem(CORE_107_SUPPLEMENTAL_REPAIR_KEY,'done');
   return{changed};
 }
@@ -8135,18 +8131,18 @@ document.addEventListener('DOMContentLoaded',async()=>{
         try{
           const copy=await readEmergency();
           if(!confirm('Restore the verified local copy with '+copy.records.length+' activities?'))return;
-          await operationalPersist.recoverFromBackup(copy);location.reload();
+          await writeCore({kind:'recover',value:copy});location.reload();
         }catch(problem){alert(problem.message)}
       };
       document.body.append(recover);
     }
     const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.setAttribute('aria-label','Ripristina backup PilotLog');document.body.appendChild(input);
-    input.addEventListener('change',async()=>{const file=input.files?.[0];if(!file)return;try{const payload=await readBackupFile(file),restored=validateFullBackupPayload(payload);if(!confirm('Sostituire i dati locali con questo backup?'))return;await installFullBackup(payload,()=>operationalPersist.recoverFromBackup(normalizeOperationalDatabase(restored.database)));location.reload()}catch(e){alert('Ripristino non completato: '+e.message)}});
+    input.addEventListener('change',async()=>{const file=input.files?.[0];if(!file)return;try{const payload=await readBackupFile(file),restored=validateFullBackupPayload(payload);if(!confirm('Sostituire i dati locali con questo backup?'))return;await installFullBackup(payload,()=>writeCore({kind:'recover',value:normalizeOperationalDatabase(restored.database)}));location.reload()}catch(e){alert('Ripristino non completato: '+e.message)}});
     return;
   }
   try{
     const prepared=prepareLegacyCloudReset({database:operationalDatabase,storage:localStorage,runtime:window.NexADesktop?.runtime});
-    if(prepared.persist)await operationalPersist.install(prepared.database);
+    if(prepared.persist)await writeCore({kind:'install',value:prepared.database});
     if(prepared.changed)commitLegacyCloudReset(localStorage,window.NexADesktop?.runtime);
   }catch(error){
     console.error(error);
@@ -8224,7 +8220,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     $('dutyOffBtn').disabled=!eligible;
     lastCoreInputSignature=coreFormSignature();
   }});
-  $('entryDeleteBtn').addEventListener('click',async()=>{const id=$('editId').value,f=activityById(id);if(!f||f.locked)return;if(!confirm('Delete this activity?'))return;markCloudDeleted('activities',f,{manual:true});removeCoreActivities(x=>x.id===id,{manual:true});$('editId').value='';await persistCoreActivities();show('flightsView');scheduleAutoSync('delete-activity')});
+  $('entryDeleteBtn').addEventListener('click',async()=>{const id=$('editId').value,f=activityById(id);if(!f||f.locked)return;if(!confirm('Delete this activity?'))return;markCloudDeleted('activities',f,{manual:true});writeCore({kind:'activity-remove',predicate:x=>x.id===id,options:{manual:true}});$('editId').value='';await writeCore({kind:'flush'});show('flightsView');scheduleAutoSync('delete-activity')});
   ['dutyStartDate','dutyEndDate'].forEach(id=>$(id).addEventListener('change',()=>{formTimeOverrides[id==='dutyStartDate'?'onDuty':'offDuty']=true;saveEntryDraft();calcEntry();updateDutyControls()}));$('dutyOnBtn').addEventListener('click',()=>{startPendingActivity();dutyOn()});$('dutyOffBtn').addEventListener('click',()=>{startPendingActivity();dutyOff()});
   document.addEventListener('keydown',e=>{if((e.key!=='Enter'&&e.key!==' ')||e.target.closest('button,input,select,textarea'))return;const row=e.target.closest('[data-detail-kind]');if(!row)return;e.preventDefault();row.click()});
   $('logbookSearch')?.addEventListener('input',e=>{logbookSearchQuery=e.target.value||'';logbookRenderLimit=LOGBOOK_RENDER_STEP;renderEntriesSafe();if(logbookSearchQuery.trim().length>=2&&!airportDbLoaded)ensureAirportDb(false).then(()=>renderEntriesSafe()).catch(()=>{})});
@@ -8408,7 +8404,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       $('tripEditId').value=id;
       const submittedForm=tripContent();
       if(index>=0)rows[index]=trip;else rows.push(trip);
-      save(TRIPS_KEY,rows);
+      writeCore({kind:'values',key:TRIPS_KEY,value:rows});
       markCloudEdited('trips',trip,existing?'edit':'create');
       await flushFlightStore();
       if(String($('tripEditId').value)===String(id)&&tripContent()===submittedForm){
@@ -8505,7 +8501,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       seen.add(row.sourceRowKey);
       fresh.push(stamp(applyAutomaticCredit(row)));
     }
-    if(fresh.length)commitCoreActivities([...coreActivityRows(),...fresh],{operational:true});e.target.value='';await render();markLocalOnlyImport('Roster CSV import');alert(`${imp.length} roster sectors imported`)});
+    if(fresh.length)writeCore({kind:'activities',value:[...coreActivityRows(),...fresh],options:{operational:true}});e.target.value='';await render();markLocalOnlyImport('Roster CSV import');alert(`${imp.length} roster sectors imported`)});
   await loadLegacyLogbookPreferences();
   $('profilePhotoInput').addEventListener('change',async e=>{
     const file=e.target.files?.[0];if(!file)return;
@@ -8558,13 +8554,13 @@ document.addEventListener('DOMContentLoaded',async()=>{
     const result=await renderPayroll();if(!result||$('payrollMonth').value!==month)return alert('Complete the payroll calculation before validation.');
     const validatedAt=new Date().toISOString(),snapshot=JSON.parse(JSON.stringify({...result,projection:payrollSnapshotProjection(result.projection),validatedAt}));
     saveMonthExtras(month,{...monthExtras(month),validated:snapshot,validationUpdatedAt:validatedAt});
-    await persistCoreActivities();scheduleAutoSync('payroll-validated');await renderPayroll();
+    await writeCore({kind:'flush'});scheduleAutoSync('payroll-validated');await renderPayroll();
   });
   $('unlockPayroll').addEventListener('click',async()=>{
     const month=$('payrollMonth').value||monthNow(),ex=monthExtras(month);
     if(!ex.validated||!confirm(`Unlock the validated payslip for ${month}? Its values will be calculated again from current entries and settings.`))return;
     saveMonthExtras(month,{...ex,validated:null,validationUpdatedAt:new Date().toISOString()});
-    await persistCoreActivities();scheduleAutoSync('payroll-unlocked');await renderPayroll();
+    await writeCore({kind:'flush'});scheduleAutoSync('payroll-unlocked');await renderPayroll();
   });
   $('paySettingsForm').addEventListener('submit',e=>{e.preventDefault();requestSettingsFormSave()});
   const finishSettingsConfirmation=()=>{
@@ -8670,7 +8666,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     });
     download(`payroll-check-${month}.pdf`,renderPayrollCheckPdf(report,{formatDate:displayDate}),'application/pdf');
   });
-  $('deleteAll').addEventListener('click',async()=>{if(confirm('Delete ALL saved log entries? This cannot be undone.')){const targets=coreActivityWhere(isCompletedLogbookEntry),ids=new Set(targets.map(x=>x.id));targets.forEach(x=>markCloudDeleted('activities',x,{includeSource:false,manual:true}));removeCoreActivities(x=>ids.has(x.id),{manual:true});await persistCoreActivities();clearAllEntryDrafts();await render();scheduleAutoSync('delete-all-entries')}});
+  $('deleteAll').addEventListener('click',async()=>{if(confirm('Delete ALL saved log entries? This cannot be undone.')){const targets=coreActivityWhere(isCompletedLogbookEntry),ids=new Set(targets.map(x=>x.id));targets.forEach(x=>markCloudDeleted('activities',x,{includeSource:false,manual:true}));writeCore({kind:'activity-remove',predicate:x=>ids.has(x.id),options:{manual:true}});await writeCore({kind:'flush'});clearAllEntryDrafts();await render();scheduleAutoSync('delete-all-entries')}});
   $('clearRoster').addEventListener('click',async()=>{if(confirm('Clear the complete imported roster? Flights, OFF, DHD/DHP, standby and training roster activities will be removed. Locked Logbook entries are preserved.')){const r=await clearImportedRosterData();await render();renderDuty();renderTrips();scheduleAutoSync('clear-roster');alert(`Roster cleared: ${r.roster} sectors • ${r.entries} activities • ${r.duties} duties removed.`)}});
   $('exportRoster').addEventListener('click',()=>{const d=rosterFlightRows();if(!d.length)return alert('No roster to export');const cols=['date','flightNo','dep','arr','std','sta','status'];download('pilotlog_roster.csv',[cols.join(','),...d.map(r=>cols.map(c=>csv(r[c])).join(','))].join('\n'),'text/csv')});
   document.addEventListener('click',async e=>{let b=e.target.closest('[data-roster-alarm]');if(b){setRosterAlarmMenu(!rosterAlarmMenuOpen);return}
@@ -8685,12 +8681,12 @@ document.addEventListener('DOMContentLoaded',async()=>{
     b=e.target.closest('[data-roster-today]');if(b){await selectRosterCalendarDate(today(),{toggleSame:false});return}
     b=e.target.closest('[data-add-roster-entry]');if(b){toggleAddFlight(b,'rosterView',b.dataset.addRosterEntry);return}
     b=e.target.closest('[data-roster-date]');if(b){if(Date.now()<suppressRosterCalendarClickUntil)return;await selectRosterCalendarDate(b.dataset.rosterDate);return}
-    b=e.target.closest('[data-delete-flight]');if(b){if(!confirm('Confirm to delete this log entry?'))return;const victim=activityById(b.dataset.deleteFlight);markCloudDeleted('activities',victim||b.dataset.deleteFlight,{manual:true});removeCoreActivities(f=>f.id===b.dataset.deleteFlight,{manual:true});reconcileAllDuties();await render();renderEntriesSafe();closeDetail();scheduleAutoSync('delete-flight');return}
+    b=e.target.closest('[data-delete-flight]');if(b){if(!confirm('Confirm to delete this log entry?'))return;const victim=activityById(b.dataset.deleteFlight);markCloudDeleted('activities',victim||b.dataset.deleteFlight,{manual:true});writeCore({kind:'activity-remove',predicate:f=>f.id===b.dataset.deleteFlight,options:{manual:true}});reconcileAllDuties();await render();renderEntriesSafe();closeDetail();scheduleAutoSync('delete-flight');return}
     b=e.target.closest('[data-edit-flight]');if(b){const f=activityById(b.dataset.editFlight);if(f){loadEntryToForm(f);setEntryReturnContext('flightsView',f.id);show('addView')}return}
     b=e.target.closest('[data-delete-roster-duty]');if(b){e.preventDefault();e.stopPropagation();const ids=String(b.dataset.deleteRosterDuty||'').split(',').filter(Boolean);await deleteRosterDutyActivities(ids,{label:ids.length>1?'this roster duty':'this roster activity'});return}
     b=e.target.closest('[data-edit-roster-entry]');if(b){openRosterEntryModule(b.dataset.editRosterEntry);return}
     b=e.target.closest('[data-edit-roster-duty]');if(b){openRosterDutyModule(b.dataset.editRosterDuty);return}
-    b=e.target.closest('[data-delete-duty]');if(b){if(!confirm('Confirm to delete this duty?'))return;const victim=activityById(b.dataset.deleteDuty);markCloudDeleted('activities',victim||b.dataset.deleteDuty,{manual:true});removeCoreActivities(d=>d.id===b.dataset.deleteDuty,{manual:true});reconcileAllDuties();renderDuty();await render();scheduleAutoSync('delete-duty');return}
+    b=e.target.closest('[data-delete-duty]');if(b){if(!confirm('Confirm to delete this duty?'))return;const victim=activityById(b.dataset.deleteDuty);markCloudDeleted('activities',victim||b.dataset.deleteDuty,{manual:true});writeCore({kind:'activity-remove',predicate:d=>d.id===b.dataset.deleteDuty,options:{manual:true}});reconcileAllDuties();renderDuty();await render();scheduleAutoSync('delete-duty');return}
     b=e.target.closest('[data-detail-kind]');if(b){toggleSummary(b);return}
     b=e.target.closest('[data-edit-trip]');if(b){
       closeDetail();
@@ -8709,7 +8705,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       try{
         const rows=storedTrips(),victim=rows.find(t=>t.id===b.dataset.deleteTrip);
         markCloudDeleted('trips',victim||b.dataset.deleteTrip,{manual:true});
-        save(TRIPS_KEY,rows.filter(t=>t.id!==b.dataset.deleteTrip));
+        writeCore({kind:'values',key:TRIPS_KEY,value:rows.filter(t=>t.id!==b.dataset.deleteTrip)});
         await flushFlightStore();
         renderTrips();
         scheduleAutoSync('delete-trip');
@@ -8934,7 +8930,7 @@ async function rosterShotConfirm(){
    for(const member of members){const updated=stamp(controlledDutyFields(member,root,control));after[after.findIndex(r=>r.id===member.id)]=updated;const pos=changed.findIndex(r=>r.id===member.id);if(pos<0)changed.push(updated);else changed[pos]=updated}
   }
   await persistOperationalBatch(before,after);
-  changed.forEach(row=>markCloudEdited('activities',row,'screenshot-import'));await persistCoreActivities();
+  changed.forEach(row=>markCloudEdited('activities',row,'screenshot-import'));await writeCore({kind:'flush'});
   rosterShotDiscard();$('rosterScreenshotDialog').close();
   if(entryReturnContext?.view==='rosterView'){
    const row=activityById($('editId')?.value);if(row)loadEntryToForm(row,{rosterActivity:true});
