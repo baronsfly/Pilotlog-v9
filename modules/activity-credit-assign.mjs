@@ -269,6 +269,43 @@ function flightInterval(row,deps){
   return row.out&&row.in?sourceClocks.block:sourceClocks.schedBlock;
 }
 
+function flightStart(row){
+  const clock=row?.out||row?.schedOut||row?.onDuty||'';
+  const value=row?.date&&clock?Date.parse(`${row.date}T${clock}:00Z`):NaN;
+  return Number.isFinite(value)?value:null;
+}
+function airportOnNightList(code,night,deps){
+  const codes=listCodes(night.airports);
+  const port=deps.airportLookup?.(code);
+  return [code,port?.iata,port?.icao].some(value=>value&&codes.includes(String(value).toUpperCase()));
+}
+function sameNightDuty(flight,row,flights){
+  if(row.dutyRootId)return flight.id===row.dutyRootId||flight.dutyRootId===row.dutyRootId;
+  const rowStart=flightStart(row);
+  const roots=flights.filter(item=>item.dutyControl?.state==='OPEN'&&!item.dutyControl.startEntryId&&flightStart(item)!=null&&rowStart!=null&&flightStart(item)<=rowStart)
+    .sort((a,b)=>flightStart(b)-flightStart(a));
+  const root=roots[0];
+  if(!root)return false;
+  if(flight.id===root.id)return true;
+  const start=flightStart(flight),rootStart=flightStart(root);
+  if(start==null||rootStart==null||start<=rootStart||start>rowStart)return false;
+  return !flight.dutyRootId||flight.dutyRootId===root.id;
+}
+function linkedReturnShare(row,night,deps){
+  if(!night?.includeReturnSector||night.scope!=='airports'||row?.dutyType&&row.dutyType!=='Flight')return 0;
+  const start=flightStart(row);
+  if(start==null)return 0;
+  const flights=(deps.flights?.()||[]).filter(item=>item&&(!item.dutyType||item.dutyType==='Flight')&&flightStart(item)!=null)
+    .sort((a,b)=>flightStart(a)-flightStart(b)||String(a.id).localeCompare(String(b.id)));
+  const earlier=flights.filter(item=>item.id!==row.id&&flightStart(item)<start&&sameNightDuty(item,row,flights));
+  for(let index=earlier.length-1;index>=0;index--){
+    const origin=earlier[index],share=nightShare(origin,night,deps);
+    if(!(share>0))continue;
+    if([origin,...earlier.slice(index+1)].some(item=>airportOnNightList(item.arr,night,deps)))continue;
+    return share;
+  }
+  return 0;
+}
 function nightShare(row,night,deps){
   if(!nightScope(row,night,deps))return 0;
   const rule=night.applicationRule;
@@ -314,7 +351,8 @@ function flightCredit(row,item,base,deps){
   const rule=deps.pay.nightPay;
   const result={minutes:base,night:null};
   if(!rule?.enabled||rejectNightWindows(rule))return result;
-  const share=nightShare(row,rule,deps);
+  const own=nightShare(row,rule,deps);
+  const share=Math.max(own,linkedReturnShare(row,rule,deps));
   if(!share)return result;
   if(rule.paidBy==='amount')result.night={amount:Number(rule.amount)};
   else if(base>0&&!item?.premium?.enabled)
@@ -633,7 +671,8 @@ export function bindContributions(input,previous,settings,deps,selected=null){
   let refreshNight=!same||!!selected||!!roleChanged||missingReadable;
   if(same&&row.dutyType==='Flight'){
     refreshNight=refreshNight||[...nightKeys,'off','on'].some(k=>(row[k]||'')!==(previous[k]||''))||
-      (readNumber(row.night)||0)!==(readNumber(previous.night)||0);
+      (readNumber(row.night)||0)!==(readNumber(previous.night)||0)||
+      String(row.dutyRootId||'')!==String(previous.dutyRootId||'');
   }
   for(const original of items){
     if(!tierIds[original.method]||tierIds[original.method]!==original.tierId)continue;

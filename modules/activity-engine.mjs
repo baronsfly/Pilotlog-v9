@@ -20,7 +20,7 @@ export function createActivityEngine({
     upper,getAirportIndex,zuluDate,tzParts,appSettings,mins,isFlight,dayEntries,scheduleBlockMins,
     isPositioning,entryTimeOverride,entryFieldIsSource,entryHasTimeValue,numericTime,
     userIsSimTrainer,paySettings,activityRule
-  },creditPolicyOptions||{});
+  },{...(creditPolicyOptions||{}),flights:creditPolicyOptions?.flights});
 
   function entryScheduleTotalMins(entry){return entry?.schedOut&&entry?.schedIn?timeSpanMins(entry.schedOut,entry.schedIn):0}
   function resolvedSimulatorTimeMins(entry){

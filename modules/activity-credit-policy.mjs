@@ -104,6 +104,7 @@ export function createActivityCreditPolicy({
         groundSubtype:row=>row?.groundDutyType||'',
         airportCountry:code=>airportLookup(code)?.country||'',
         homeBase:'',
+        flights:options.flights,
         preview:true
       });
       const minutes=readableStoredCredit(preview);
