@@ -90,7 +90,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0077'; // stamped by scripts/build.mjs
+const BUILD_ID='0079'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -1459,6 +1459,15 @@ function dutyOn(){return runDutyAction(async()=>{
   const typed=$('onDuty').value,typedDate=$('dutyStartDate').value,manual=!!typed&&formTimeOverrides.onDuty;
   saveEntryDraft();const current=activityById($('editId').value);
   if(!dutyEligible(current)||current.locked)return;
+  const openDuty=controlledDuty(current);
+  if(openDuty&&current.id===openDuty.root.id){
+    const members=dutySequenceFor(openDuty.root);
+    if(openDuty.root.locked||members.some(row=>row.locked))
+      throw new Error('Unlock every activity in this duty before removing DUTY ON.');
+    if(!confirm('Remove this DUTY ON? The duty will be cleared from every linked activity, and each activity returns to the times it had before DUTY ON.'))return;
+    await resetControlledDuty(openDuty);
+    return;
+  }
   const duty=selectedDuty()||controlledDuty(current);
   const previous=openDutyReference(null,current.id);
   if(previous){
@@ -1550,30 +1559,42 @@ function applyDutyToEntry(entry){
   if(duty)return projectDutyFields(entry,duty.root,duty.control);
   return requiresManualDutyControl(entry)?{...entry,offDuty:'',totalDuty:null}:entry;
 }
-// Clearing the reporting time removes the entire explicit duty, including hidden links.
-function resetControlledDuty(duty){
+// Removing DUTY ON clears the explicit duty and restores the times each activity had before it.
+function restoredDutyActivity(row){
+  const calculatedOn=row.schedOut?shiftTime(row.schedOut,-reportBeforeMins(row.dutyType)):'';
+  const calculatedOff=row.schedIn?shiftTime(row.schedIn,checkoutAfterMins(row.dutyType)):'';
+  const manualFlight=isManualFlight(row)||row.manualDutyMode===true;
+  const onDuty=row.dutyActivityReport||(!manualFlight?calculatedOn:'')||'';
+  const offDuty=row.dutyActivityEnd||(!manualFlight?calculatedOff:'')||'';
+  const timeOverrides={...(row.timeOverrides||{})},manualFields={...(row.manualFields||{})},fieldSources={...(row.fieldSources||{})};
+  for(const key of ['onDuty','offDuty','totalDuty']){delete timeOverrides[key];delete manualFields[key];fieldSources[key]=''}
+  if(onDuty&&onDuty!==calculatedOn){fieldSources.onDuty='manual';manualFields.onDuty=true}
+  else if(onDuty)fieldSources.onDuty='calculated';
+  if(offDuty&&offDuty!==calculatedOff){fieldSources.offDuty='manual';manualFields.offDuty=true}
+  else if(offDuty)fieldSources.offDuty='calculated';
+  const totalDuty=onDuty&&offDuty?timeSpanMins(onDuty,offDuty):null;
+  if(totalDuty!=null)fieldSources.totalDuty='calculated';
+  return applyAutomaticCredit({...row,dutyControl:null,dutyRootId:'',dutyActivityReport:onDuty,dutyActivityEnd:offDuty,onDuty,offDuty,totalDuty,
+    timeOverrides,manualFields,fieldSources,
+    ...(row.coreInput?{coreInput:{...row.coreInput,onDuty,offDuty,totalDutyDisplay:totalDuty==null?'':fmt(totalDuty),dutyStartDate:'',dutyEndDate:''}}:{})},row);
+}
+async function resetControlledDuty(duty){
   const members=dutySequenceFor(duty.root);
   if(duty.root.locked||members.some(row=>row.locked))return;
   const ids=new Set(members.map(r=>r.id));
   const changed=[];
   const after=coreActivityRows().map(row=>{
     if(row.locked||!ids.has(row.id))return row;
-    const timeOverrides={...row.timeOverrides},manualFields={...row.manualFields},fieldSources={...row.fieldSources};
-    for(const key of ['onDuty','offDuty','totalDuty']){delete timeOverrides[key];delete manualFields[key];fieldSources[key]=''}
-    // Explicit empty clocks must not be repopulated by schedule helpers.
-    timeOverrides.onDuty=true;timeOverrides.offDuty=true;
-    const next=stamp(applyAutomaticCredit({...row,dutyControl:null,dutyRootId:'',dutyActivityReport:'',dutyActivityEnd:'',onDuty:'',offDuty:'',totalDuty:null,
-      ...(isFlight(row)?{manualDutyMode:true}:{}),timeOverrides,manualFields,fieldSources,
-      ...(row.coreInput?{coreInput:{...row.coreInput,onDuty:'',offDuty:'',totalDutyDisplay:'',dutyStartDate:'',dutyEndDate:''}}:{})},row));
+    const next=stamp(restoredDutyActivity(row));
     changed.push(next);return next;
   });
   writeCore({kind:'activities',value:after,options:{operational:true}});
   changed.forEach(row=>markCloudEdited('activities',row,'duty-reset'));
-  for(const key of ['onDuty','offDuty','totalDuty']){delete formTimeOverrides[key];delete formManualFields[key];delete formFieldSources[key]}
-  formTimeOverrides.onDuty=true;formTimeOverrides.offDuty=true;
-  for(const id of ['onDuty','offDuty','totalDutyDisplay','dutyStartDate','dutyEndDate'])if($(id))$(id).value='';
-  if($('dutyTarget'))$('dutyTarget').value='';
-  updateDutyControls();scheduleAutoSync('duty-reset');
+  await writeCore({kind:'flush'});
+  const selected=activityById($('editId')?.value);
+  if(selected)loadEntryToForm(selected,{rosterActivity:entryReturnContext?.view==='rosterView'});
+  else updateDutyControls();
+  scheduleAutoSync('duty-reset');
 }
 function controlledDuty(entry){
   if(!entry)return null;
