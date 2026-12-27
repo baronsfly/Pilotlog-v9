@@ -17,7 +17,7 @@ import {createLogbookSearch} from './modules/logbook-search.mjs';
 import {createRosterPlanning} from './modules/roster-planning.mjs';
 import {createOperationalPersist,emptyOperationalDatabase,isOperationalDatabase,createDatabaseAdapter} from './modules/operational-persist.mjs';
 import {createActivityEngine} from './modules/activity-engine.mjs';
-import {flightTimeMethods,bindContributions,needsDistanceSource,copyEntryCredit,positioningFields,creditLabels,nightSettings,nightDutyFacts,rejectNightWindows,trainingRole,creditHoursSettingsFrom} from './modules/activity-credit-assign.mjs';
+import {flightTimeMethods,bindContributions,needsDistanceSource,copyEntryCredit,positioningFields,creditLabels,nightSettings,nightDutyFacts,rejectNightWindows,trainingRole,creditHoursSettingsFrom,readableStoredCredit} from './modules/activity-credit-assign.mjs';
 import {createDutySessions,zuluDate,reportDate,dateAtOrAfter,dutyActivityStart,activityFinish,controlledDutyMinutes,indexDuties,reconcileDutyEdits} from './modules/duty-sessions.mjs';
 import {createWeeklyRest} from './modules/weekly-rest.mjs';
 import {createFtlLimits} from './modules/ftl-limits.mjs';
@@ -90,7 +90,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0086'; // stamped by scripts/build.mjs
+const BUILD_ID='0088'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -1306,7 +1306,12 @@ function calcEntry(){
       groundDutyType:$('groundDutyType')?.value,schedBlock:optionalDuration($('schedBlockDisplay')?.value),
       totalDuty:optionalDuration($('totalDutyDisplay')?.value),airTime:optionalDuration($('airTimeDisplay')?.value),
       simulatorTime:optionalDuration($('simulatorTimeDisplay')?.value)};
-  const preview=current?.locked?current:bindContributions(previewInput,current,creditHoursSettings(),{...creditAssignDeps(),preview:true});
+  const keepStored=!!current&&!current.locked&&!formUserEdited&&readableStoredCredit(current)!=null;
+  const preview=current?.locked||keepStored?current:bindContributions(previewInput,current,creditHoursSettings(),{...creditAssignDeps(),preview:true});
+  if(!keepStored&&!current?.locked){
+    const previewMins=readableStoredCredit(preview);
+    if(previewMins!=null)c={...c,credit:previewMins};
+  }
   showMethodCredits(preview);
   if(isCustomActivity(dutyType))$('calcPreview').textContent=dutyLabel(dutyType);
   else if(dutyType==='Positioning')$('calcPreview').textContent=`${dutyLabel('Positioning')} • ${$('dep').value||'—'} → ${$('arr').value||'—'} • ${$('schedOut').value||'--:--'}–${$('schedIn').value||'--:--'} • Credit ${fmt(c.credit)}`;

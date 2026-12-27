@@ -1075,10 +1075,9 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
     const picked=timeEnabled?timeQuantityFromFacts(facts,'creditHours'):{quantity:sources('time').reduce((sum,item)=>sum+item.value,0)/60};
     const earned=Number(picked.quantity??facts.creditHours??0);
     const guaranteed=timeEnabled&&cfg.guaranteed.enabled&&facts.guaranteed?.minutes!=null?Number(facts.guaranteed.minutes)/60:earned;
-    // Older summaries folded SIM/Ground training into roster time without
-    // role details. Never offset other bonuses with that combined figure.
-    const foldedTraining=facts.reportTraining?0:
-      (additionalCredits.get('training-simulatorTraining')||0)+(additionalCredits.get('training-groundCourse')||0);
+    // SIM/Ground Credit Hours already sit in Credit H. Do not add them again.
+    const foldedTraining=['training-simulatorTraining','training-groundCourse','training-trainee-simulatorTraining','training-trainee-groundCourse','training-simulatorTrainingExaminer']
+      .reduce((sum,id)=>sum+(additionalCredits.get(id)||0),0);
     const skipped=Math.max(0,Math.min(foldedTraining,Number(facts.rosterEmbeddedCreditHours)||0));
     const additionalHours=[...additionalCredits.values()].reduce((sum,hours)=>sum+hours,0)-skipped;
     const payableBonus=timeEnabled?customCredit+additionalHours:0;
