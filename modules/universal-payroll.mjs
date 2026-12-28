@@ -1993,7 +1993,7 @@ function monthlyAirportCounts(flights){
 
 export function aggregatePayMonth({month,cfg,fs,creditFs,trips},deps){
   const {isFlight,activityRule,payrollDutyRole,payrollDutyCreditMins,payrollDutyScheduleMins,
-    payrollDutyBlockMins,numericTime,monthCreditMins,totalDutyMinsForRows,buildDutySessions}=deps;
+    payrollDutyBlockMins,timeGroupFinalValue,monthCreditMins,totalDutyMinsForRows,buildDutySessions}=deps;
   const flights=fs.filter(isFlight);
   const payParts=fs.map(f=>{
     const role=payrollDutyRole(f);
@@ -2003,7 +2003,7 @@ export function aggregatePayMonth({month,cfg,fs,creditFs,trips},deps){
       creditMins:payrollDutyCreditMins(f,creditFs),
       scheduleMins:payrollDutyScheduleMins(f),
       blockMins:payrollDutyBlockMins(f),
-      airMins:role==='flight'||role==='positioning'?numericTime(f.airTime):null,
+      airMins:role==='flight'||role==='positioning'?timeGroupFinalValue(f,'airTime'):null,
       hasRoute:!!(f.dep&&f.arr)
     });
   });

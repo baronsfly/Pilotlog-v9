@@ -312,7 +312,7 @@ function nightShare(row,night,deps){
   if(night.definition==='astronomical'){
     if(rule!=='timeWithin')return deps.nightEndpoint?.(row,rule==='arrivalWithin')?1:0;
     const minutes=readNumber(row.night);
-    const block=deps.timeSpanMins(row.out,row.in)||readNumber(row.block)||readNumber(row.totalFlightTime);
+    const block=readNumber(row.block);
     return block>0&&minutes>0?Math.min(1,minutes/block):0;
   }
   const [a,b]=flightInterval(row,deps);
@@ -389,7 +389,7 @@ export function nightDutyFacts(flights){
 // A time basis can be the main flight credit or an additional contract rate.
 export const flightTimeMethods=Object.freeze({
   scheduled:{basis:'scheduledBlock',label:'Scheduled Time'},
-  block:{basis:'actualBlock',label:'Block Time'},
+  block:{basis:'actualBlock',label:'Actual Block'},
   air:{basis:'airTime',label:'Air Time'}
 });
 const tierIds={scheduled:'variable.scheduled',block:'variable.block',posTime:'variable.posTime',posFixed:'variable.posFixed',posDistance:'variable.posDistance',time:'paymentTiers',duty:'variable.duty',air:'variable.air',distance:'variable.distance',sector:'variable.sector'};
@@ -570,7 +570,7 @@ export function copyEntryCredit(row,settings,deps){
   let duration=item?.source==='fixed'?item.minutes:readNumber(row[item?.source]);
   if(!(duration>0)){
     duration=copyCreditMinutes(row);
-    const source=row.totalFlightTime>0||row.block>0?'block':'schedBlock';
+    const source=readNumber(row.block)!=null?'block':'schedBlock';
     item={method:'time',source,rounding:item?.rounding};
   }
   const base=timeResult(item,duration);
@@ -580,8 +580,9 @@ export function copyEntryCredit(row,settings,deps){
 // Copy a recorded duration once, independently of payment settings.
 export function copyCreditMinutes(row){
   if(row.locked||ABSENCE.has(row.dutyType))return null;
+  if(row.dutyType==='Flight'&&readNumber(row.block)===0)return 0;
   const sources={
-    Flight:['totalFlightTime','block','schedBlock'],
+    Flight:['block','schedBlock'],
     Positioning:['schedBlock','block'],
     Simulator:['simulatorTime','schedBlock','totalDuty'],
     Standby:['stbyTime','totalDuty','block'],
@@ -681,7 +682,7 @@ export function bindContributions(input,previous,settings,deps,selected=null){
       if(!deps.preview)bindDistance(row,previous,item,deps);
     }else if(item.unit==='min'){
       const pair=sourceClocks[field];
-      if(pair&&field!=='totalDuty'&&row[pair[0]]&&row[pair[1]]&&
+      if(pair&&field!=='totalDuty'&&field!=='block'&&field!=='airTime'&&row[pair[0]]&&row[pair[1]]&&
         (row[field]==null||row[field]===''||previous&&pair.some(k=>row[k]!==previous[k])&&row[field]===previous[field])&&
         !row.manualFields?.[field]&&!row.timeOverrides?.[field]){
         row[field]=deps.timeSpanMins(row[pair[0]],row[pair[1]]);

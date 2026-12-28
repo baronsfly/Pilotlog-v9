@@ -1,4 +1,4 @@
-export function createEasaExport({$,coreActivityRows,coreActivityWhere,isFlight,isSim,activityIncludedInResults,simulatorCompleted,entryHasTimeValue,numericTime,timeGroupFinalValue,upper,fmt,sum,durMins,totalFlightMins,picMins,sicMins,flightInstrMins,today,host=globalThis}){
+export function createEasaExport({$,coreActivityRows,coreActivityWhere,isFlight,isSim,activityIncludedInResults,simulatorCompleted,entryHasTimeValue,numericTime,timeGroupFinalValue,upper,fmt,sum,durMins,entryBlockMins,actualBlockConflict,picMins,sicMins,flightInstrMins,today,host=globalThis}){
 const EASA_ROWS_PER_PAGE=26;
 
 function euDate(v){
@@ -38,15 +38,15 @@ function expTotals(list){
   const flights=list.filter(x=>x._experienceKind!=='sim'&&isFlight(x));
   const sims=list.filter(x=>x._experienceKind==='sim'||isSim(x));
   return{
-    total:sum(flights,totalFlightMins),pic:sum(flights,picMins),sic:sum(flights,sicMins),
+    total:sum(flights,entryBlockMins),pic:sum(flights,picMins),sic:sum(flights,sicMins),
     instr:sum(flights,flightInstrMins),night:sum(flights,f=>timeGroupFinalValue(f,'night')),
     ifr:sum(flights,f=>timeGroupFinalValue(f,'ifrTime')),
     ldDay:sum(flights,f=>Number(f.dayLandings)||0),ldNight:sum(flights,f=>Number(f.nightLandings)||0),
     sim:sum(sims,easaSimulatorMinutes),
     picUS:sum(flights,f=>timeGroupFinalValue(f,'picUS')),dual:sum(flights,f=>timeGroupFinalValue(f,'dualReceived')),
     multi:sum(flights,f=>timeGroupFinalValue(f,'multiPilot')),
-    se:sum(flights,f=>durMins(slotSinglePilot(f,Math.max(0,totalFlightMins(f)-timeGroupFinalValue(f,'multiPilot')),false)||'0:00')),
-    me:sum(flights,f=>durMins(slotSinglePilot(f,Math.max(0,totalFlightMins(f)-timeGroupFinalValue(f,'multiPilot')),true)||'0:00')),
+    se:sum(flights,f=>durMins(slotSinglePilot(f,Math.max(0,entryBlockMins(f)-timeGroupFinalValue(f,'multiPilot')),false)||'0:00')),
+    me:sum(flights,f=>durMins(slotSinglePilot(f,Math.max(0,entryBlockMins(f)-timeGroupFinalValue(f,'multiPilot')),true)||'0:00')),
     toDay:sum(flights,f=>Number(f.dayTakeoffs)||0),toNight:sum(flights,f=>Number(f.nightTakeoffs)||0)
   };
 }
@@ -134,7 +134,7 @@ function buildEasaPdfPage(rows,prior,pageTotal,toDate,pageNo,side){
       }
       continue;
     }
-    const total=totalFlightMins(f),multi=timeGroupFinalValue(f,'multiPilot'),single=Math.max(0,total-multi);
+    const total=entryBlockMins(f),multi=timeGroupFinalValue(f,'multiPilot'),single=Math.max(0,total-multi);
     const values=isA
       ?[euDate(f.date),f.dep,f.out||f.off,f.arr,f.in||f.on,f.variant||f.type,f.reg,slotSinglePilot(f,single,false),slotSinglePilot(f,single,true),blankIfZero(multi),blankIfZero(total),f.picName,blankCount(f.dayTakeoffs),blankCount(f.nightTakeoffs),blankCount(f.dayLandings),blankCount(f.nightLandings)]
       :[blankIfZero(timeGroupFinalValue(f,'night')),blankIfZero(timeGroupFinalValue(f,'ifrTime')),blankIfZero(picMins(f)),blankIfZero(timeGroupFinalValue(f,'picUS')),blankIfZero(sicMins(f)),blankIfZero(timeGroupFinalValue(f,'dualReceived')),blankIfZero(flightInstrMins(f)),'','','',f.remarks];
@@ -185,6 +185,8 @@ function makePdfDocument(pageStreams){
 function exportEasaStylePdf(){
   const {all,selected,firstPage,lastPages}=selectedExperiencePageRange();
   if(!selected.length)return host.alert('No professional experience matches this selection.');
+  const conflicts=selected.filter(actualBlockConflict);
+  if(conflicts.length)host.alert(`${conflicts.length} historical manual flight time value(s) differ from Actual Block. The PDF uses Actual Block. No Entry was changed.`);
   const chunks=[];for(let i=0;i<selected.length;i+=EASA_ROWS_PER_PAGE)chunks.push(selected.slice(i,i+EASA_ROWS_PER_PAGE));
   const streams=chunks.flatMap((rows,pageIndex)=>{
     let prior,pageNo;

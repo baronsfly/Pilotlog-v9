@@ -97,8 +97,7 @@ export function fromCoreIncludedActivities(activities = []){
     dep: activity.dep || '',
     arr: activity.arr || '',
     schedBlock: activity.schedBlock, airTime: activity.airTime,
-    // 'block' is the existing Settings key for Total Flight Time.
-    block: Object.hasOwn(activity,'totalFlightTime')?activity.totalFlightTime:activity.block,
+    block: activity.block,
     totalDuty: activity.totalDuty, dutyRootId: activity.dutyRootId, dutyControl: activity.dutyControl,
     sim: activity.sim, locked: activity.locked,
     out: activity.out || '',

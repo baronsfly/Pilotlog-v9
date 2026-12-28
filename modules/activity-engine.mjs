@@ -58,8 +58,8 @@ export function createActivityEngine({
   // Ground Time is derived on read, including for locked and older flights.
   function groundTimeMinutes(entry){
     if(!isFlight(entry))return null;
-    const total=numericTime(entry.totalFlightTime)??calculatedTimeGroupValue(entry,'totalFlightTime');
-    const air=numericTime(entry.airTime)??(entry.off&&entry.on?calculatedTimeGroupValue(entry,'airTime'):null);
+    const total=entryBlockMins(entry);
+    const air=numericTime(entry.airTime);
     if(total==null||total<=0||air==null||air>total)return null;
     if(air===0&&!(entry.off&&entry.on)&&!entryManualField(entry,'airTime')&&!entryFieldIsSource(entry,'airTime'))return null;
     return total-air;
@@ -68,13 +68,12 @@ export function createActivityEngine({
     if(key==='groundTime')return groundTimeMinutes(entry);
     const block=entryBlockMins(entry),simulatorTime=resolvedSimulatorTimeMins(entry);
     switch(key){
-      case'totalFlightTime':return isFlight(entry)?block:0;
       case'multiPilot':return isFlight(entry)&&knownMulticrewAircraft(entry)?block:0;
       case'pic':return isFlight(entry)&&entryRoleIsPic(entry)?block:0;
       case'picUS':return isFlight(entry)&&['PICUS','PIC U/S','PIC U/S'].includes(String(entry?.role||'').toUpperCase())?block:0;
       case'sic':return isFlight(entry)&&entry?.instruction!==true&&String(entry?.role||'').toUpperCase()==='SIC'?block:0;
       case'ifrTime':return isFlight(entry)?block:0;
-      case'airTime':return isFlight(entry)&&entry?.off&&entry?.on?timeSpanMins(entry.off,entry.on):0;
+      case'airTime':return entryHasTimeValue(entry,'airTime')?numericTime(entry.airTime):null;
       case'night':return isFlight(entry)?resolvedNightMins(entry):0;
       case'picNight':return isFlight(entry)&&entryRoleIsPic(entry)?nightValueForPicNight(entry):0;
       case'simulatorTime':return simulatorTime;
@@ -90,6 +89,8 @@ export function createActivityEngine({
   }
   function timeGroupFinalValue(entry,key,allEntries=null){
     if(key==='groundTime')return groundTimeMinutes(entry)??0;
+    if(key==='block')return entryBlockMins(entry);
+    if(key==='airTime')return entryHasTimeValue(entry,key)?numericTime(entry[key]):null;
     if(key==='credit')return policy.creditMinsForEntry(entry);
     if(key==='totalInstrument'){const value=Object.prototype.hasOwnProperty.call(entry||{},key)?entry[key]:entry?.logtenCustom?.totalInstrument;return numericTime(value)??0}
     if(!timeGroupKeys.has(key))return 0;
@@ -107,9 +108,19 @@ export function createActivityEngine({
   // Invalidate only outputs whose operational inputs changed. This is also used
   // by non-form writers (ACARS and roster corrections).
   function correctedDurations(entry,previous){
-    if(!previous||entry.locked||previous.locked)return entry;
+    if(entry.locked||previous?.locked)return entry;
     const changed=(...keys)=>keys.some(key=>(entry[key]??'')!==(previous[key]??''));
-    const manual=key=>entryManualField(entry,key)||entryFieldSource(entry,key)==='manual';
+    const legacyBlockManual=previous&&entryHasTimeValue(previous,'totalFlightTime')&&
+      (entryManualField(previous,'totalFlightTime')||entryFieldSource(previous,'totalFlightTime')==='manual')&&
+      numericTime(previous.totalFlightTime)===numericTime(previous.block);
+    const storedManual=(record,key)=>entryHasTimeValue(record,key)&&
+      (entryManualField(record,key)||entryFieldSource(record,key)==='manual');
+    const explicitAuto=key=>entryFieldSource(entry,key)==='calculated'&&entry?.manualFields?.[key]===false&&entry?.timeOverrides?.[key]===false&&
+      (entryManualField(previous,key)||entryFieldSource(previous,key)==='manual'||key==='block'&&legacyBlockManual);
+    const manual=key=>['block','airTime'].includes(key)
+      ?storedManual(entry,key)||entryHasTimeValue(entry,key)&&!explicitAuto(key)&&
+        (storedManual(previous,key)||key==='block'&&legacyBlockManual)
+      :entryManualField(entry,key)||entryFieldSource(entry,key)==='manual';
     const row={...entry,fieldSources:{...entry.fieldSources}};
     let touched=false;
     const put=(key,value)=>{
@@ -118,6 +129,11 @@ export function createActivityEngine({
       row.fieldSources[key]='calculated';
       touched=true;
     };
+    if(isFlight(row)&&(!previous||changed('off','on','dutyType')||explicitAuto('airTime')||changed('airTime')&&!entryHasTimeValue(entry,'airTime')))
+      put('airTime',row.off&&row.on?timeSpanMins(row.off,row.on):null);
+    if(isFlight(row)&&(!previous||changed('out','in','dutyType')||explicitAuto('block')||changed('block')&&!entryHasTimeValue(entry,'block')))
+      put('block',row.out&&row.in?timeSpanMins(row.out,row.in):null);
+    if(!previous)return touched?row:entry;
     const schedule=changed('schedOut','schedIn','dutyType');
     if(schedule)put('schedBlock',entryScheduleTotalMins(row));
     if(isSim(row)&&schedule&&!manual('simulatorTime')){
@@ -127,18 +143,15 @@ export function createActivityEngine({
     if(isFlight(row)){
       const blockChanged=changed('out','in','dutyType');
       const airChanged=changed('off','on','dutyType');
-      if(blockChanged)put('block',row.out&&row.in?timeSpanMins(row.out,row.in):0);
       if(blockChanged||changed('block')){
-        put('totalFlightTime',entryBlockMins(row));
         const groups=timeGroupSettings();
         for(const key of ['pic','sic','picUS','multiPilot','ifrTime','dualReceived','dualGiven']){
           if(groups[key]?.autoSync===true||key==='dualGiven'&&row.instruction===true)
             put(key,calculatedTimeGroupValue(row,key));
         }
       }
-      if(airChanged)put('airTime',calculatedTimeGroupValue(row,'airTime'));
       if(blockChanged||changed('dep','arr','date'))put('night',nightMinsForEntry(row));
-      if(blockChanged||airChanged||changed('totalFlightTime','airTime','block')){
+      if(blockChanged||airChanged||changed('airTime','block')){
         row.groundTime=groundTimeMinutes(row);
         row.fieldSources.groundTime='calculated';
         touched=true;
@@ -154,7 +167,7 @@ export function createActivityEngine({
   function calculateActivityMetrics(f,allEntries=null){
     const dutyType=canonicalDutyType(f?.dutyType||'Flight'),flight=dutyType==='Flight',sim=dutyType==='Simulator';
     const schedBlock=entryScheduleTotalMins(f),block=entryBlockMins(f);
-    const flightMins=flight&&f?.off&&f?.on?timeSpanMins(f.off,f.on):0;
+    const flightMins=flight?timeGroupFinalValue(f,'airTime'):null;
     const simulatorTime=sim?resolvedSimulatorTimeMins(f):0;
     const totalDuty=entryDutyMins(f);
     const credit=policy.creditMinsForEntry({...f,dutyType});

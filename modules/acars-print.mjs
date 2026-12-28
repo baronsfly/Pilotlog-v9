@@ -169,7 +169,6 @@ export function proposeAcarsPrint({text,roster,lookup}){
     if(leg.timesVerified){
       fillText('out',leg.out);fillText('off',leg.off);fillText('on',leg.on);fillText('in',leg.in);
       fillNumber('fuelAboard',leg.fuelAboard);fillNumber('fuelBurned',leg.fuelBurned);
-      fillNumber('block',leg.block);fillNumber('airTime',leg.airTime);
     }
     fillText('reg',parsed.registration);
     const markCompleted=leg.timesVerified&&leg.closed&&row.activityStatus!=='COMPLETED'&&(!!fields.in||!!row.in);
