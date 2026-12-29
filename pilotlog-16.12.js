@@ -90,7 +90,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0090'; // stamped by scripts/build.mjs
+const BUILD_ID='0091'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -254,7 +254,7 @@ function isDutyActivityRecord(x){return false}
 function entryActivityRows(){return coreActivityWhere(isEntryActivityRecord)}
 function rosterFlightRows(rows=coreActivityRows()){return rows.filter(x=>rawCanonicalType(x.dutyType)==='Flight').map(x=>({...x,std:x.schedOut||'',sta:x.schedIn||'',status:activityIncludedInResults(x)?'done':'planned'}))}
 function dutyActivityRows(rows=coreActivityRows()){return rows.filter(x=>isAbsenceType(x.dutyType||'')).map(x=>({...x,type:x.dutyType||'Day Off',report:x.onDuty||'',end:x.offDuty||'',minutes:entryDutyMins(x),notes:x.remarks||''}))}
-const AUTHORITATIVE_ENTRY_FIELDS=['date','flightNo','dep','arr','type','variant','reg','location','schedOut','schedIn','schedBlock','out','off','on','in','block','multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','totalInstrument','simulatorTime','simulatorTimeImported','sfiSfe','dualGiven','dualReceived','groundInstruction','stbyTime','credit','totalDuty','timeOverrides','manualFields','fieldSources','rolePic','instruction','examiner','simInstructor','simExaminer','rhs','pf','callFromDayOff','role','seatPosition','trainerType','aerolineTrainerType','approachType','approaches','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','cabinCrew','observerCrew','studentName','remarks','courseType','groundDutyType','delayMinutes','pax','fuelAboard','fuelBurned','fuelMinimum','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','onDuty','offDuty','sectors','locked','manualOverride','creditImported','sim','logtenCustom','customNote','goArounds'];
+const AUTHORITATIVE_ENTRY_FIELDS=['date','flightNo','dep','arr','type','variant','reg','location','schedOut','schedIn','schedBlock','out','off','on','in','block','multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','totalInstrument','simulatorTime','simulatorTimeImported','sfiSfe','dualGiven','dualReceived','groundInstruction','credit','totalDuty','timeOverrides','manualFields','fieldSources','rolePic','instruction','examiner','simInstructor','simExaminer','rhs','pf','callFromDayOff','role','seatPosition','trainerType','aerolineTrainerType','approachType','approaches','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','cabinCrew','observerCrew','studentName','remarks','courseType','groundDutyType','delayMinutes','pax','fuelAboard','fuelBurned','fuelMinimum','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','onDuty','offDuty','sectors','locked','manualOverride','creditImported','sim','logtenCustom','customNote','goArounds'];
 function mergeOperationalFlightPair(entry,roster){
   return mergeCoreActivities(normalizeCoreActivity(entry,'entries'),normalizeCoreActivity(roster,'roster'));
 }
@@ -505,7 +505,6 @@ const TIME_GROUP_DEFS=Object.freeze([
   Object.freeze({key:'dualGiven',label:'Dual Given'}),
   Object.freeze({key:'dualReceived',label:'Dual Received'}),
   Object.freeze({key:'groundInstruction',label:'Ground Instruction'}),
-  Object.freeze({key:'stbyTime',label:'Standby'}),
   Object.freeze({key:'credit',label:'Credit Hours'}),
   Object.freeze({key:'totalDuty',label:'Total Duty'})
 ]);
@@ -529,7 +528,7 @@ function timeLabel(group,settings){
   return settings[group.key]?.label||group.label;
 }
 const TIME_GROUP_KEYS=new Set(['block',...TIME_GROUP_DEFS.map(x=>x.key)]);
-const TIME_GROUP_INPUT_IDS=Object.freeze({multiPilot:'multiPilotDisplay',pic:'picDisplay',picUS:'picUSDisplay',sic:'sicDisplay',ifrTime:'ifrTimeDisplay',airTime:'airTimeDisplay',night:'night',picNight:'picNightDisplay',simulatorTime:'simulatorTimeDisplay',sfiSfe:'sfiSfeDisplay',dualGiven:'dualGivenDisplay',dualReceived:'dualReceivedDisplay',groundInstruction:'groundInstructionDisplay',stbyTime:'stbyTimeDisplay',credit:'creditDisplay',totalDuty:'totalDutyDisplay'});
+const TIME_GROUP_INPUT_IDS=Object.freeze({multiPilot:'multiPilotDisplay',pic:'picDisplay',picUS:'picUSDisplay',sic:'sicDisplay',ifrTime:'ifrTimeDisplay',airTime:'airTimeDisplay',night:'night',picNight:'picNightDisplay',simulatorTime:'simulatorTimeDisplay',sfiSfe:'sfiSfeDisplay',dualGiven:'dualGivenDisplay',dualReceived:'dualReceivedDisplay',groundInstruction:'groundInstructionDisplay',credit:'creditDisplay',totalDuty:'totalDutyDisplay'});
 let formTimeOverrides={},formLoading=false;
 let formNightCredit=null;
 let formManualFields={};
@@ -842,7 +841,7 @@ function copyDurationField(key){
     const input=formActivityInput();
     if(input.locked||optionalDuration(el.value)>0)return;
     const values={...input};
-    for(const field of ['block','schedBlock','airTime','night','simulatorTime','stbyTime','totalDuty']){
+    for(const field of ['block','schedBlock','airTime','night','simulatorTime','totalDuty']){
       values[field]=optionalDuration($(ENTRY_DURATION_INPUT_IDS[field])?.value);
     }
     const copied=copyEntryCredit(values,creditHoursSettings(),creditAssignDeps());
@@ -1207,7 +1206,7 @@ function setEntryTypeUI(){
   }
   showGroundTrainingRole();
 
-  const settings=timeGroupSettings(),applicable=flight?new Set(['multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','dualGiven','dualReceived','credit','totalDuty']):sim?new Set(['simulatorTime','credit','totalDuty']):ground?new Set(['groundInstruction','credit','totalDuty']):standby?new Set(['stbyTime','credit','totalDuty']):(positioning||isCustomActivity(dt))?new Set(['credit','totalDuty']):new Set();
+  const settings=timeGroupSettings(),applicable=flight?new Set(['multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','dualGiven','dualReceived','credit','totalDuty']):sim?new Set(['simulatorTime','credit','totalDuty']):ground?new Set(['groundInstruction','credit','totalDuty']):standby?new Set(['credit','totalDuty']):(positioning||isCustomActivity(dt))?new Set(['credit','totalDuty']):new Set();
   document.querySelectorAll('[data-time-group]').forEach(el=>{
     const key=el.dataset.timeGroup;
     if(positioning&&key==='airTime'){el.classList.toggle('hidden',!posFields.airTime);return}
@@ -1291,7 +1290,7 @@ function calcEntry(){
         return;
       }
       if(key==='groundInstruction'&&!entryHasTimeValue(input,'groundInstruction')){el.value='';return}
-      setDurationPicker(el,key==='airTime'?revised.airTime:calculatedTimeGroupValue(input,key));formFieldSources[key]='calculated';
+      setDurationPicker(el,key==='airTime'?revised[key]:calculatedTimeGroupValue(input,key));formFieldSources[key]='calculated';
     }
   });
   if(dutyType==='Flight'){
@@ -3155,7 +3154,7 @@ function monthFacts(month){
     groundDutyLabel,reportMeta,canonicalDutyType
   });
   const standby=aggregateStandby(fs,creditFs,{
-    isStby,entryDutyMins,timeGroupFinalValue,creditMinsForEntry,
+    isStby,entryDutyMins,creditMinsForEntry,
     symbol:reportMeta.Standby?.code||'',label:dutyLabel('Standby')
   });
   const reportActivity=f=>{
@@ -6063,7 +6062,7 @@ function timeGroupAppliesToEntry(key,entry){
   if(isFlight(entry))return ['multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','dualGiven','dualReceived','credit','totalDuty'].includes(key);
   if(isSim(entry))return ['simulatorTime','sfiSfe','credit','totalDuty'].includes(key);
   if(isGround(entry))return ['groundInstruction','credit','totalDuty'].includes(key);
-  if(isStby(entry))return ['stbyTime','credit','totalDuty'].includes(key);
+  if(isStby(entry))return ['credit','totalDuty'].includes(key);
   if(isPositioning(entry))return ['credit','totalDuty'].includes(key);
   return false;
 }
@@ -6967,7 +6966,7 @@ function renderCreditHoursForm(){
     const host=$(hostId);if(!host)return;
     if(!host.dataset.built){
       const prefix=hostId.replace(/\W/g,'');
-      host.innerHTML=`<label>Calculation Basis<select id="${prefix}-basis"><option value="">Choose basis</option><option value="duration">Standby Duration</option><option value="percentage">Percentage of Standby Duration</option><option value="fixed">Fixed Credit</option></select></label><label>Credit Percentage<input id="${prefix}-percent" type="number" min="0" step="0.01"></label><label>Credit per Standby (HH:MM)<input id="${prefix}-fixed" placeholder="0:00"></label>`;
+      host.innerHTML=`<label>Calculation Basis<select id="${prefix}-basis"><option value="">Choose basis</option><option value="duration">Duty Duration</option><option value="percentage">Percentage of Duty Duration</option><option value="fixed">Fixed Credit</option></select></label><label>Credit Percentage<input id="${prefix}-percent" type="number" min="0" step="0.01"></label><label>Credit per Standby (HH:MM)<input id="${prefix}-fixed" placeholder="0:00"></label>`;
       host.dataset.built='1';
     }
     const prefix=hostId.replace(/\W/g,'');
@@ -7190,7 +7189,7 @@ function nextEntryValues(existing,type){
   return values;
 }
 mountNextEntryFields();
-const ENTRY_DRAFT_FIELDS=[...nextFieldIds,'customFunctionActive','customFunctionDuration','approachCategory','variant','editId','rosterLinkId','entryDraftId','dutyTypeFlight','groundDutyType','date','flightNo','reg','type','courseType','trainerTypeInput','dep','arr','schedOut','schedIn','onDuty','offDuty','dutyStartDate','dutyEndDate','out','off','on','in','blockDisplay','multiPilotDisplay','picDisplay','picUSDisplay','sicDisplay','ifrTimeDisplay','airTimeDisplay','night','picNightDisplay','simulatorTimeDisplay','sfiSfeDisplay','dualGivenDisplay','dualReceivedDisplay','groundInstructionDisplay','stbyTimeDisplay','creditDisplay','totalDutyDisplay','rolePicCheck','pfCheck','instructionCheck','examinerCheck','simInstructorCheck','simExaminerCheck','rhsCheck','callFromDayOff','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','approachType','goArounds','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','pax','fuelAboard','fuelBurned','fuelMinimum','remarks'];
+const ENTRY_DRAFT_FIELDS=[...nextFieldIds,'customFunctionActive','customFunctionDuration','approachCategory','variant','editId','rosterLinkId','entryDraftId','dutyTypeFlight','groundDutyType','date','flightNo','reg','type','courseType','trainerTypeInput','dep','arr','schedOut','schedIn','onDuty','offDuty','dutyStartDate','dutyEndDate','out','off','on','in','blockDisplay','multiPilotDisplay','picDisplay','picUSDisplay','sicDisplay','ifrTimeDisplay','airTimeDisplay','night','picNightDisplay','simulatorTimeDisplay','sfiSfeDisplay','dualGivenDisplay','dualReceivedDisplay','groundInstructionDisplay','creditDisplay','totalDutyDisplay','rolePicCheck','pfCheck','instructionCheck','examinerCheck','simInstructorCheck','simExaminerCheck','rhsCheck','callFromDayOff','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','approachType','goArounds','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','pax','fuelAboard','fuelBurned','fuelMinimum','remarks'];
 let entryDraftTimer=null;
 function entryDraftPool(){return []}
 function clearEntryDraft(){clearTimeout(entryDraftTimer);entryDraftTimer=null}
@@ -7957,6 +7956,7 @@ async function programRosterAlarmsFromRoster(scope='month'){
 }
 function persistEntry(lockIt=false){
   const dutyType=canonicalDutyType($('dutyTypeFlight').value||'Flight');if(!$('date').value){alert('Please enter the date.');return false}
+  if(dutyType==='Standby'&&!['home','airport'].includes($('standbyType')?.value)){alert('Choose Home Standby or Airport Standby.');return false}
   if((dutyType==='Flight'||dutyType==='Positioning')&&(!$('dep').value.trim()||!$('arr').value.trim())){alert('Please enter From and To.');return false}
   const id=$('editId').value,fs=entryActivityRows(),existing=id?fs.find(x=>x.id===id):null,rosterEdit=!!(existing&&entryRosterActivityContext?.id===existing.id&&rosterCanEditLockedActivity(existing));
   if(existing?.locked&&!lockIt&&!rosterEdit){alert('This entry is locked. Unlock it before editing.');return false}
@@ -8500,7 +8500,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
   $('exportExperiencePdf').addEventListener('click',exportExperiencePdf);
   $('exportBackupJson').addEventListener('click',()=>exportFullBackupJson().catch(error=>{if(error.name!=='AbortError')alert('Export failed: '+error.message)}));
   $('restoreBackupJsonFile').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{await restoreFullBackupJsonFile(file)}catch(err){console.error('Full backup restore failed',err);alert('Restore failed: '+err.message)}finally{e.target.value=''}});
-  $('exportCsv').addEventListener('click',()=>{const d=coreActivityWhere(isCompletedLogbookEntry);if(!d.length)return alert('No entries to export');const cols=['dutyType','date','flightNo','reg','type','variant','dep','arr','schedOut','schedIn','schedBlock','onDuty','offDuty','totalDuty','out','off','on','in','block','multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','simulatorTime','sfiSfe','dualGiven','dualReceived','groundInstruction','stbyTime','credit','rolePic','pf','instruction','examiner','simInstructor','simExaminer','callFromDayOff','rhs','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','goArounds','pax','fuelAboard','fuelBurned','fuelMinimum','approachType','remarks','locked'];download('pilotlog_logbook.csv',[cols.join(','),...d.map(r=>cols.map(c=>csv(r[c])).join(','))].join('\n'),'text/csv')});
+  $('exportCsv').addEventListener('click',()=>{const d=coreActivityWhere(isCompletedLogbookEntry);if(!d.length)return alert('No entries to export');const cols=['dutyType','date','flightNo','reg','type','variant','dep','arr','schedOut','schedIn','schedBlock','onDuty','offDuty','totalDuty','out','off','on','in','block','multiPilot','pic','picUS','sic','ifrTime','airTime','night','picNight','simulatorTime','sfiSfe','dualGiven','dualReceived','groundInstruction','credit','rolePic','pf','instruction','examiner','simInstructor','simExaminer','callFromDayOff','rhs','picName','sicName','soName','instructorName','examinerName','purserName','attendant1Name','attendant2Name','attendant3Name','dayTakeoffs','nightTakeoffs','dayLandings','nightLandings','goArounds','pax','fuelAboard','fuelBurned','fuelMinimum','approachType','remarks','locked'];download('pilotlog_logbook.csv',[cols.join(','),...d.map(r=>cols.map(c=>csv(r[c])).join(','))].join('\n'),'text/csv')});
   $('exportLogTen').addEventListener('click',logTenExport);
   const updateEasaRangeUI=()=>{const period=$('easaExportMode').value==='period';$('easaFrom').disabled=!period;$('easaTo').disabled=!period};
   $('easaExportMode').addEventListener('change',updateEasaRangeUI);updateEasaRangeUI();

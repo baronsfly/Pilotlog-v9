@@ -81,7 +81,6 @@ export function createActivityEngine({
       case'dualGiven':return isFlight(entry)&&entry?.instruction===true?block:0;
       case'dualReceived':return isFlight(entry)?block:0;
       case'groundInstruction':return 0;
-      case'stbyTime':return isStby(entry)&&entry?.onDuty&&entry?.offDuty?timeSpanMins(entry.onDuty,entry.offDuty):0;
       case'credit':return policy.creditMinsForEntry(entry);
       case'totalDuty':return entryDutyMins(entry);
       default:return 0;
@@ -160,7 +159,6 @@ export function createActivityEngine({
     if(changed('onDuty','offDuty')&&!entry.dutyRootId&&!entry.dutyControl&&!requiresManualDutyControl(entry)){
       const duration=row.onDuty&&row.offDuty?timeSpanMins(row.onDuty,row.offDuty):null;
       put('totalDuty',duration);
-      if(isStby(row))put('stbyTime',duration);
     }
     return touched?row:entry;
   }

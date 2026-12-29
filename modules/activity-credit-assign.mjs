@@ -161,10 +161,6 @@ function normalizeFlightBasis(basis){
 export function standbyKindFromEntry(entry){
   const explicit=String(entry?.standbyType||'').toLowerCase();
   if(explicit==='home'||explicit==='airport')return explicit;
-  const remarks=String(entry?.remarks||'').toUpperCase();
-  if(/\bHSBY\b/.test(remarks)||remarks.includes('HOME STANDBY'))return'home';
-  if(/\bAIRPORT STANDBY\b/.test(remarks))return'airport';
-  if(/\bSTBY\b/.test(remarks))return'airport';
   return '';
 }
 
@@ -581,11 +577,12 @@ export function copyEntryCredit(row,settings,deps){
 export function copyCreditMinutes(row){
   if(row.locked||ABSENCE.has(row.dutyType))return null;
   if(row.dutyType==='Flight'&&readNumber(row.block)===0)return 0;
+  if(row.dutyType==='Standby'&&readNumber(row.totalDuty)===0)return 0;
   const sources={
     Flight:['block','schedBlock'],
     Positioning:['schedBlock','block'],
     Simulator:['simulatorTime','schedBlock','totalDuty'],
-    Standby:['stbyTime','totalDuty','block'],
+    Standby:['totalDuty'],
     'Ground Duty':['totalDuty','block']
   };
   for(const key of sources[row.dutyType]||['totalDuty','schedBlock']){

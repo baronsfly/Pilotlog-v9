@@ -651,7 +651,7 @@ export function aggregateDayOffAndHoliday(entries,dates,{entryDutyMins,isFlight,
 }
 
 export function aggregateStandby(entries,creditEntries,deps){
-  const {isStby,entryDutyMins,timeGroupFinalValue,creditMinsForEntry,symbol,label}=deps;
+  const {isStby,entryDutyMins,creditMinsForEntry,symbol,label}=deps;
   const bucket=()=>({minutes:0,days:new Set(),count:0});
   const totals={standby:bucket(),homeStandby:bucket(),airportStandby:bucket()};
   const reports=new Map();
@@ -663,9 +663,9 @@ export function aggregateStandby(entries,creditEntries,deps){
   for(const entry of entries){
     if(!isStby(entry))continue;
     const kind=standbyKindFromEntry(entry);
-    const minutes=Number(entry.totalDuty)||entryDutyMins(entry)||timeGroupFinalValue(entry,'stbyTime')||0;
+    const minutes=entryDutyMins(entry);
     add(totals.standby,minutes,entry.date);
-    // Unclassified historical rows contribute only to the combined summary.
+    // Entries without an explicit category contribute only to the combined summary.
     if(kind==='home'||kind==='airport')add(totals[kind+'Standby'],minutes,entry.date);
     reports.set(entry,{date:entry.date,id:entry.id,out:entry.out||entry.schedOut||entry.onDuty||'',
       symbol,detail:label,creditHours:creditMinsForEntry(entry,creditEntries)/60});
