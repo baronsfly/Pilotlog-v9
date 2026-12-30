@@ -1503,11 +1503,8 @@ export function projectPayrollReport(result){
     const display=activityRowsById.get(row.id);
     return display?{...display,creditHours:row.creditHours,amount:Number(display.timeAmount)||0}:row;
   });
-  const activityRows=ordered([
-    ...new Map([...activities,...positioningRows,...trainingRows.filter(row=>row.kind!=='flight'),...allCreditRows]
-      .map((row,index)=>[row.id||`row-${index}`,{...row,amount:Number(row.timeAmount)||0}])).values(),
-    ...trainingDaily.map(row=>({...row,creditHours:0,amount:row.amount}))
-  ]);
+  const activityRows=ordered([...new Map([...activities,...allCreditRows]
+    .map((row,index)=>[row.id||`row-${index}`,{...row,amount:Number(row.timeAmount)||0}])).values()]);
   // 4) Layover — hours right | money right; cash in parentheses.
   const layover=result?.layoverProjection||result?.lines?.find(l=>l.id==='layover')?.layover;
   const layoverEnabled=cfg?!!cfg.layover?.enabled:!!(layover?.enabled||layover?.trips?.length);
@@ -1635,6 +1632,7 @@ export function renderPayrollCheckPdf(result,{formatDate=value=>value}={}){
     pushBlank();
   }
   section('Activities',activities,PDF_SECTION_FILL.flight,{routeLayout:true});
+  section('Training',training,PDF_SECTION_FILL.training);
 
   if(layoverItems.length){
     const fill=PDF_SECTION_FILL.layover;
@@ -1656,6 +1654,8 @@ export function renderPayrollCheckPdf(result,{formatDate=value=>value}={}){
     pushBlank();
   }
 
+
+  section('Positioning',positioning,PDF_SECTION_FILL.positioning,{routeLayout:true,showAmount:false});
 
   if(extraRows.length){
     const fill=PDF_SECTION_FILL.extra;
