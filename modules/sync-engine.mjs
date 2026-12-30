@@ -315,35 +315,46 @@ export function activityPilotModified(row){
 
 // Compare the activities inside each duty before falling back to AeroLINE's
 // source IDs. A roster revision can assign new IDs to work already completed.
+export function rosterDutyOverlap(old,row){
+  if(!old?.date||old.date!==row?.date)return false;
+  const minute=value=>/^\d{1,2}:\d{2}$/.test(String(value||''))?Number(value.split(':')[0])*60+Number(value.split(':')[1]):null;
+  const interval=item=>{
+    const start=minute(item.schedOut||item.onDuty||item.out);
+    let end=minute(item.schedIn||item.offDuty||item.in);
+    if(start==null||end==null)return null;
+    if(end<=start)end+=1440;
+    return {start,end};
+  };
+  const left=interval(old),right=interval(row);
+  if(!left||!right)return false;
+  return Math.max(0,Math.min(left.end,right.end)-Math.max(left.start,right.start),
+      Math.min(left.end,right.end+1440)-Math.max(left.start,right.start+1440),
+      Math.min(left.end+1440,right.end)-Math.max(left.start+1440,right.start))>0;
+}
+
 export function rosterDutyMatches(existing=[],incoming=[]){
   const digits=value=>String(value||'').replace(/\D/g,'');
   const airport=value=>String(value||'').trim().toUpperCase();
-  const minute=value=>/^\d{1,2}:\d{2}$/.test(String(value||''))?Number(value.split(':')[0])*60+Number(value.split(':')[1]):null;
-  const distance=(a,b)=>{const x=minute(a),y=minute(b);return x==null||y==null?null:Math.min(Math.abs(x-y),1440-Math.abs(x-y))};
   const sameRoute=(a,b)=>airport(a.dep)===airport(b.dep)&&airport(a.arr)===airport(b.arr);
   const type=row=>String(row?.dutyType||'').trim().toLowerCase();
   const score=(old,row)=>{
     if(old.date!==row.date)return 0;
     const a=type(old),b=type(row);
     if(a!==b)return 0;
+    const sameSource=!!old.aerolineKey&&old.aerolineKey===row.aerolineKey;
     if(a==='flight'){
       if(!digits(old.flightNo)||digits(old.flightNo)!==digits(row.flightNo)||!sameRoute(old,row))return 0;
-      const delta=distance(old.schedOut||old.out,row.schedOut||row.out);
-      return delta!=null&&delta<=90?100-delta/10:0;
+      return sameSource?1100:100;
     }
     if(a==='positioning'){
       if(old.dep&&row.dep&&airport(old.dep)!==airport(row.dep))return 0;
       if(old.arr&&row.arr&&airport(old.arr)!==airport(row.arr))return 0;
-      const start=distance(old.schedOut||old.onDuty,row.schedOut||row.onDuty);
-      const end=distance(old.schedIn||old.offDuty,row.schedIn||row.offDuty);
-      return start!=null&&end!=null&&start<=30&&end<=30?90-(start+end)/10:0;
+      return sameSource?1090:rosterDutyOverlap(old,row)?90:0;
     }
-    if(a==='day off')return 80;
+    if(a==='day off')return sameSource?1080:80;
     if(a==='standby'||a==='ground duty'||a==='simulator'){
       if(a==='ground duty'&&String(old.courseType||'')!==String(row.courseType||''))return 0;
-      const start=distance(old.schedOut||old.onDuty,row.schedOut||row.onDuty);
-      const end=distance(old.schedIn||old.offDuty,row.schedIn||row.offDuty);
-      return start!=null&&end!=null&&start<=30&&end<=30?80-(start+end)/10:0;
+      return sameSource?1080:rosterDutyOverlap(old,row)?80:0;
     }
     return 0;
   };
