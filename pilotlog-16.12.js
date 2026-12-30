@@ -93,7 +93,7 @@ import {drawSyncState as renderSyncState,reviewRecordConflict as showSyncConflic
 'use strict';
 const VERSION='16.12'; // Existing backup and replication format.
 const APP_VERSION='19.00';
-const BUILD_ID='0095'; // stamped by scripts/build.mjs
+const BUILD_ID='0099'; // stamped by scripts/build.mjs
 const TRIPS_KEY='pilotlog7_trips_v1', PAY_SETTINGS_KEY='pilotlog7_pay_settings_v1', PAY_MONTH_KEY='pilotlog7_pay_month_v1', FX_KEY='pilotlog7_fx_v1', APP_SETTINGS_KEY='pilotlog7_app_settings_v1', LAST_EMAIL_KEY='pilotlog7_last_email_v1', ENTRY_DRAFT_KEY='pilotlog7_entry_draft_v1', ENTRY_DRAFTS_KEY='pilotlog8_entry_drafts_v1', CLOUD_TOMBSTONES_KEY='pilotlog7_local_delete_queue_v1', SYNC_LEDGER_KEY='pilotlog8_sync_ledger_v1', EXPIRY_KEY='pilotlog7_expiry_v1', RECONCILIATION_REVIEW_KEY='pilotlog9_reconciliation_review_v1', LOGTEN_ARCHIVE_META_KEY='pilotlog7_logten_archive_meta_v1', AEROLINE_CONFIG_KEY='pilotlog7_aeroline_config_v1', SYNC_DEVICE_KEY='pilotlog7_device_v1';
 const SYNC_PROTOCOL='db8', SYNC_READY_KEY='pilotlog7_database_initialized', CLOUD_DIRTY_KEY='pilotlog7_cloud_dirty_v1', CLOUD_BASE_REV_KEY='pilotlog7_cloud_base_revision_v1', CLOUD_PENDING_IMPORT_KEY='pilotlog7_cloud_pending_import_v1';
 const $=id=>document.getElementById(id);
@@ -833,7 +833,6 @@ function eraseEntryField(key){
     formFieldSources[key]='manual';
   }
   formUserEdited=true;
-  calcEntry();
   silentAutosaveExisting();
   updateEntryFieldTools();
 }
@@ -859,8 +858,8 @@ function copyDurationField(key){
     formManualFields.credit=true;
     formFieldSources.credit='manual';
     formUserEdited=true;
-    calcEntry();
     silentAutosaveExisting();
+    updateEntryFieldTools();
     return;
   }
   if(nextTimeKeys.includes(key)){
@@ -898,7 +897,6 @@ function copyDurationField(key){
   setDurationPicker(el,minutes);
   formFieldSources[key]='calculated';
   formUserEdited=true;
-  calcEntry();
   silentAutosaveExisting();
   updateEntryFieldTools();
 }
@@ -1405,7 +1403,7 @@ function calcEntry(options){
   else if(dutyType==='Standby')$('calcPreview').textContent=`${dutyLabel('Standby')} • ${$('dep').value||'—'} • ${$('onDuty').value||'--:--'}–${$('offDuty').value||'--:--'} • Credit ${fmt(c.credit)}`;
   else if(dutyType==='Simulator')$('calcPreview').textContent=`Schedule Block ${fmt(c.schedBlock)} • Simulator ${fmtOptional(optionalDuration($('simulatorTimeDisplay')?.value))||'—'} • Total Duty ${fmtOptional(optionalDuration($('totalDutyDisplay')?.value))||'—'} • Credit ${$('creditDisplay')?.value||'—'}`;
   else $('calcPreview').textContent=`Schedule Block ${fmt(c.schedBlock)} • Air Time ${$('airTimeDisplay')?.value||'—'} • Credit ${$('creditDisplay')?.value||'—'}`
-  if(actualBlockConflict(current))$('calcPreview').textContent+=' • ⚠ Manual flight time differs from Actual Block; review this Entry.';
+  if(current&&numericTime(current.totalFlightTime)!==entryBlockMins(current)&&actualBlockConflict(current))$('calcPreview').textContent+=' • ⚠ Manual flight time differs from Actual Block; review this Entry.';
   if(dutyType==='Positioning'||dutyType==='Flight')refreshPayDistance();
   document.querySelectorAll('[data-counter-shortcut]').forEach(button=>{const count=Number($(button.dataset.counterShortcut)?.value||0);button.querySelector('b').textContent=String(count);button.classList.toggle('count-active',count>0);button.disabled=!!$('dayTakeoffs')?.disabled});
   updateEntryFieldTools();
@@ -1586,6 +1584,12 @@ function dutyOff(){return runDutyAction(async()=>{
   const typed=$('offDuty').value,manual=!!typed&&formTimeOverrides.offDuty;
   saveEntryDraft();const current=activityById($('editId').value);
   if(!dutyEligible(current)||current.locked)return;
+  const closedDuty=controlledDuty(current);
+  if(closedDuty&&closedDuty.control.state==='CLOSED'&&closedDuty.control.provisional!==true&&current.id===dutyLastId(closedDuty)){
+    const members=dutySequenceFor(closedDuty.root);
+    await saveDutyChange(closedDuty.root,members,{...closedDuty.control,state:'OPEN',provisional:false,end:'',endEntryId:'',endBasis:'',minutes:0},closedDuty,current.id);
+    return;
+  }
   const open=openDutyReference(current);
   const duty=selectedDuty()||controlledDuty(current)||(open?{root:open,control:open.dutyControl}:null);
   if(!duty)throw new Error('Select the duty to correct below the buttons, or open a duty with DUTY ON first.');
@@ -6035,7 +6039,7 @@ function show(id,options={}){
   if(!$('addView').classList.contains('hidden')&&id!=='addView'&&formUserEdited)saveEntryDraft();
 
   const openingFlights=id==='flightsView'&&$('flightsView')?.classList.contains('hidden');
-  if(openingFlights){logbookWindowEnd='';logbookOldestMonth=''}
+  if(openingFlights&&!options.logbookEntryId){logbookWindowEnd='';logbookOldestMonth=''}
   if(id!=='todayView')mobileBriefingController?.close();
   if(id==='todayView'&&!phoneTodayShell())id='rosterView';
   const dashboardMode=id==='dashboardView';
@@ -6061,24 +6065,30 @@ function show(id,options={}){
   if(id==='todayView')renderTodayBriefing();
 
   if(id==='flightsView'){
-    if(options.logbookEntryId&&!String(logbookSearchQuery||'').trim()){
-      const hit=(operationalDatabase?.records||[]).find(row=>row?.id===options.logbookEntryId);
-      const month=String(hit?.date||'').slice(0,7);
-      if(/^\d{4}-\d{2}$/.test(month)){logbookWindowEnd=month;logbookOldestMonth=''}
+    if(options.logbookEntryId){
+      if(!refreshLogbookSavedEntry(options.logbookEntryId)){
+        if(!String(logbookSearchQuery||'').trim()){
+          const hit=(operationalDatabase?.records||[]).find(row=>row?.id===options.logbookEntryId);
+          const month=String(hit?.date||'').slice(0,7);
+          if(/^\d{4}-\d{2}$/.test(month)){logbookWindowEnd=month;logbookOldestMonth=''}
+        }
+        if(!document.querySelector('[data-logbook-entry-id="'+CSS.escape(String(options.logbookEntryId))+'"]')){
+          const ordered=completedLogbookRecords().filter(f=>logbookMatchesQuery(f,logbookSearchQuery)).sort(compareLogbookEntries);
+          const idx=ordered.findIndex(f=>f.id===options.logbookEntryId);if(idx>=0)logbookRenderLimit=Math.max(logbookRenderLimit,idx+1);
+        }
+        renderEntriesSafe();
+      }
+      scrollLogbookToEntry(options.logbookEntryId);
+    }else{
+      renderEntriesSafe();
+      scrollEntriesToNextDuty();
     }
-    if(options.logbookEntryId&&!document.querySelector('[data-logbook-entry-id="'+CSS.escape(String(options.logbookEntryId))+'"]')){
-      const ordered=completedLogbookRecords().filter(f=>logbookMatchesQuery(f,logbookSearchQuery)).sort(compareLogbookEntries);
-      const idx=ordered.findIndex(f=>f.id===options.logbookEntryId);if(idx>=0)logbookRenderLimit=Math.max(logbookRenderLimit,idx+1);
-    }
-    const anchor=options.logbookEntryId&&document.querySelector('[data-logbook-entry-id="'+CSS.escape(String(options.logbookEntryId))+'"]');
-    if(!fresh||(options.logbookEntryId&&!anchor))renderEntriesSafe();
-    if(options.logbookEntryId)scrollLogbookToEntry(options.logbookEntryId);
-    else scrollEntriesToNextDuty();
     return;
   }
 
   if(id==='rosterView'){
-    Promise.resolve(fresh?undefined:renderRoster()).then(()=>window.scrollTo({top:0,left:0,behavior:'auto'}));
+    const draw=options.rosterEntryId?refreshRosterAfterSavedEntry(options.rosterEntryId):(fresh?undefined:renderRoster());
+    Promise.resolve(draw).then(()=>window.scrollTo({top:0,left:0,behavior:'auto'}));
     return;
   }
 
@@ -6593,6 +6603,27 @@ function renderEntriesSafe(){
     try{return entryActivityRows()||[]}catch{return[]}
   }
 }
+function refreshLogbookSavedEntry(entryId){
+  if(String(logbookSearchQuery||'').trim())return false;
+  const target=$('allFlights');
+  if(!target)return false;
+  const all=completedLogbookRecords();
+  const saved=all.find(row=>row.id===entryId);
+  const el=target.querySelector('[data-logbook-entry-id="'+CSS.escape(String(entryId||''))+'"]');
+  if(!saved||!el)return false;
+  let monthNode=el.previousElementSibling;
+  while(monthNode&&!monthNode.classList.contains('month-separator'))monthNode=monthNode.previousElementSibling;
+  const shownMonth=monthNode?.dataset.logbookMonth||'';
+  if(shownMonth&&shownMonth!==logbookMonthOf(saved))return false;
+  const shown=displayRows([saved]);
+  const wrap=document.createElement('div');
+  wrap.innerHTML=flightHtml(shown,true,entriesByDate(shown));
+  const next=wrap.querySelector('[data-logbook-entry-id="'+CSS.escape(String(entryId))+'"]');
+  if(!next)return false;
+  el.replaceWith(next);
+  renderLogbookSearchStats(all,all.length);
+  return true;
+}
 
 
 function cleanupExistingDuplicatesOnce(){
@@ -6685,11 +6716,12 @@ function rosterCalendarEvents(dayGroups){
   }
   return events;
 }
+function rosterCalendarCellHtml(date,month,groupsByDate,todayKey,layoverSpans){
+  const dayGroups=groupsByDate.get(date)||[],events=rosterCalendarEvents(dayGroups),layover=dateInLayoverSpans(date,layoverSpans),outside=date.slice(0,7)!==month,selected=date===rosterSelectedDate,isToday=date===todayKey,visible=events.slice(0,2),extra=Math.max(0,events.length-visible.length);
+  return`<button type="button" class="roster-calendar-day${outside?' outside':''}${selected?' selected':''}${isToday?' today':''}${layover?' layover':''}${events.length?' has-events':''}" ${layover?`style="--layover-color:${activityMeta().Layover.color}"`:''} data-roster-date="${date}" aria-pressed="${selected?'true':'false'}"><span class="roster-day-number">${Number(date.slice(8,10))}</span><span class="roster-day-events">${visible.map(ev=>`<span class="roster-event roster-event-${ev.type}${ev.locked?' roster-event-locked':''}">${esc(ev.label)}</span>`).join('')}${extra?`<span class="roster-event-more">+${extra}</span>`:''}</span></button>`;
+}
 function rosterCalendarCells(month,groupsByDate,todayKey,layoverSpans){
-  return rosterCalendarDates(month).map(date=>{
-    const dayGroups=groupsByDate.get(date)||[],events=rosterCalendarEvents(dayGroups),layover=dateInLayoverSpans(date,layoverSpans),outside=date.slice(0,7)!==month,selected=date===rosterSelectedDate,isToday=date===todayKey,visible=events.slice(0,2),extra=Math.max(0,events.length-visible.length);
-    return`<button type="button" class="roster-calendar-day${outside?' outside':''}${selected?' selected':''}${isToday?' today':''}${layover?' layover':''}${events.length?' has-events':''}" ${layover?`style="--layover-color:${activityMeta().Layover.color}"`:''} data-roster-date="${date}" aria-pressed="${selected?'true':'false'}"><span class="roster-day-number">${Number(date.slice(8,10))}</span><span class="roster-day-events">${visible.map(ev=>`<span class="roster-event roster-event-${ev.type}${ev.locked?' roster-event-locked':''}">${esc(ev.label)}</span>`).join('')}${extra?`<span class="roster-event-more">+${extra}</span>`:''}</span></button>`;
-  }).join('');
+  return rosterCalendarDates(month).map(date=>rosterCalendarCellHtml(date,month,groupsByDate,todayKey,layoverSpans)).join('');
 }
 
 let rosterRenderRevision=0,rosterStartupSplash=true;
@@ -6734,6 +6766,54 @@ async function renderRoster(){
   await Promise.allSettled([
     (async()=>{try{const html=selectedDate?await rosterGroupHtml(selectedGroups,true):'<div class="empty">Select a day to view its roster details.</div>';if(revision===rosterRenderRevision)$('rosterAgendaDetails').innerHTML=html}catch(error){console.error('Roster agenda failed',error);if(revision===rosterRenderRevision)$('rosterAgendaDetails').textContent='Unable to load details for this day.'}})(),
   ]);
+}
+async function refreshRosterDaySelection(){
+  const box=$('rosterList');
+  if(!box?.querySelector('.roster-calendar-viewport')){await renderRoster();return}
+  const revision=++rosterRenderRevision;
+  box.querySelectorAll('[data-roster-date]').forEach(btn=>{
+    const selected=btn.dataset.rosterDate===rosterSelectedDate;
+    btn.classList.toggle('selected',selected);
+    btn.setAttribute('aria-pressed',selected?'true':'false');
+  });
+  const title=box.querySelector('.roster-agenda-title');
+  if(title)title.innerHTML=`${rosterSelectedDate?`<button type="button" class="secondary" aria-expanded="false" data-add-roster-entry="${esc(rosterSelectedDate)}">+ Add Entry</button>`:'Roster details'}<button type="button" class="secondary" data-roster-shot>📷 entry</button>`;
+  const month=rosterCalendarMonth||monthNow();
+  const rows=displayRowsInMonths(rosterPanelMonths(month)),groupsByDate=rosterGroupsByDate(rosterGroups(rows));
+  const selectedDate=rosterSelectedDate,selectedGroups=selectedDate?(groupsByDate.get(selectedDate)||[]):[];
+  try{
+    const html=selectedDate?await rosterGroupHtml(selectedGroups,true):'<div class="empty">Select a day to view its roster details.</div>';
+    if(revision===rosterRenderRevision&&$('rosterAgendaDetails'))$('rosterAgendaDetails').innerHTML=html;
+  }catch(error){
+    console.error('Roster agenda failed',error);
+    if(revision===rosterRenderRevision&&$('rosterAgendaDetails'))$('rosterAgendaDetails').textContent='Unable to load details for this day.';
+  }
+}
+async function refreshRosterAfterSavedEntry(entryId){
+  const box=$('rosterList');
+  if(!box?.querySelector('.roster-calendar-viewport')){await renderRoster();return}
+  const saved=activityById(entryId);
+  const date=String(saved?.date||'').slice(0,10);
+  const todayKey=isoDateLocal(new Date()),month=rosterCalendarMonth||monthNow(),panelMonths=rosterPanelMonths(month);
+  const rows=displayRowsInMonths(panelMonths),groupsByDate=rosterGroupsByDate(rosterGroups(rows)),layoverSpans=rosterLayoverSpans();
+  const dates=new Set([date,rosterSelectedDate].filter(day=>/^\d{4}-\d{2}-\d{2}$/.test(day)));
+  for(const day of dates){
+    box.querySelectorAll('[data-roster-date="'+day+'"]').forEach(btn=>{
+      const panelMonth=btn.closest('[data-roster-panel-month]')?.dataset.rosterPanelMonth||month;
+      btn.outerHTML=rosterCalendarCellHtml(day,panelMonth,groupsByDate,todayKey,layoverSpans);
+    });
+  }
+  const totals=box.querySelector('.roster-month-totals');
+  if(totals){
+    const {monthSchedule,monthActual,monthDuty,monthCredit}=aggregateRosterMonth(month,rows,{
+      monthCreditEntries,monthCreditMins,isFlight,entryScheduleTotalMins,entryBlockMins,totalDutyMinsForRows
+    });
+    totals.innerHTML=`<div><span>SCHEDULED BLOCK HOURS</span><b>${fmt(monthSchedule)}</b></div><div><span>Actual Block</span><b>${fmt(monthActual)}</b></div><div><span>TOT DUTY</span><b>${fmt(monthDuty)}</b></div><div><span>TOT CREDIT</span><b>${fmt(monthCredit)}</b></div>`;
+  }
+  if(rosterSelectedDate&&dates.has(rosterSelectedDate)&&$('rosterAgendaDetails')){
+    try{$('rosterAgendaDetails').innerHTML=await rosterGroupHtml(groupsByDate.get(rosterSelectedDate)||[],true)}
+    catch(error){console.error('Roster agenda failed',error);$('rosterAgendaDetails').textContent='Unable to load details for this day.'}
+  }
 }
 
 // User-configured MAC rest check. Read-only Core projection; no duty values inferred.
@@ -6813,10 +6893,12 @@ function dismissRosterSideEditor(){
 }
 async function selectRosterCalendarDate(date,{toggleSame=true}={}){
   dismissRosterSideEditor();
+  const monthBefore=rosterCalendarMonth||monthNow();
   if(toggleSame&&rosterSelectedDate===date)rosterSelectedDate='';
   else rosterSelectedDate=date||'';
   if(rosterSelectedDate)rosterCalendarMonth=rosterSelectedDate.slice(0,7);
-  await renderRoster();
+  if((rosterCalendarMonth||monthNow())!==monthBefore)await renderRoster();
+  else await refreshRosterDaySelection();
   if(rosterSelectedDate)scrollRosterAgendaIntoView();
 }
 async function deleteRosterDutyActivities(ids,options={}){
@@ -7441,7 +7523,7 @@ function bindPilotLogSwipeGestures(){
     const p=e.changedTouches?.[0];if(!p)return;
     if(addStart){
       const dx=p.clientX-addStart.x,dy=p.clientY-addStart.y,elapsed=Date.now()-addStart.at;addStart=null;
-      if(dx>=70&&Math.abs(dx)>Math.abs(dy)*1.25&&elapsed<1200){saveEntryDraft();const ctx=entryReturnContext;setEntryReturnContext(null);if(ctx?.view==='rosterView')show('rosterView');else show('flightsView',{logbookEntryId:$('editId')?.value||''})}
+      if(dx>=70&&Math.abs(dx)>Math.abs(dy)*1.25&&elapsed<1200){saveEntryDraft();const ctx=entryReturnContext;setEntryReturnContext(null);if(ctx?.view==='rosterView')show('rosterView',{rosterEntryId:$('editId')?.value||''});else show('flightsView',{logbookEntryId:$('editId')?.value||''})}
       return;
     }
     if(expiryStart){
@@ -7594,7 +7676,7 @@ function confirmPossibleDayOffPaid(){
 }
 function collectEntry(lockedOverride=null){
   const allowFormCalc=entryCalcSavePass||entryAnyClockCalcReady();
-  const runFormCalc=entryCalcSavePass||entryClockCalcArmed;
+  const runFormCalc=(entryCalcSavePass&&validEntryForSilentSave())||(!entryCalcSavePass&&entryClockCalcArmed);
   const c=runFormCalc?calcEntry(entryCalcSavePass?undefined:{staged:true,clocks:entryClockCalcGroup||'all'}):{schedBlock:optionalDuration($('schedBlockDisplay')?.value),block:optionalDuration($('blockDisplay')?.value),credit:optionalDuration($('creditDisplay')?.value)};
   if(runFormCalc)entryClockCalcArmed=false;
   const dutyType=canonicalDutyType($('dutyTypeFlight').value||'Flight'),id=$('editId').value||makeActivityId(),existing=activityById(id);
@@ -7934,7 +8016,7 @@ function confirmAcarsImport(){
   if(scan.proposal.dep)fillStation('dep',scan.proposal.dep);
   if(scan.proposal.arr)fillStation('arr',scan.proposal.arr);
   if(!applied)return;
-  formUserEdited=true;calcEntry();
+  formUserEdited=true;
   if(persistEntry(false))alert('ACARS values saved on this flight.');
 }
 let pendingAcarsPrint=null;
@@ -8006,7 +8088,7 @@ function applyAcarsPrint(){
         if(el&&!formManualFields[key]&&!formTimeOverrides[key])setDurationPicker(el,saved[key]??null);
       }
       formFieldSources={...formFieldSources,...saved.fieldSources};
-      formUserEdited=false;calcEntry();lastCoreInputSignature=coreFormSignature();
+      formUserEdited=false;if(validEntryForSilentSave())calcEntry();lastCoreInputSignature=coreFormSignature();
     }
   }
   if(!$('rosterView')?.classList.contains('hidden'))renderRoster();
@@ -8088,7 +8170,7 @@ function persistEntry(lockIt=false){
   const id=$('editId').value,fs=entryActivityRows(),existing=id?fs.find(x=>x.id===id):null,rosterEdit=!!(existing&&entryRosterActivityContext?.id===existing.id&&rosterCanEditLockedActivity(existing));
   if(existing?.locked&&!lockIt&&!rosterEdit){alert('This entry is locked. Unlock it before editing.');return false}
   if(existing&&existing.activityStatus!=='DRAFT'&&!lockIt&&!formUserEdited&&creditMinsForEntry(existing)!=null)return existing;
-  entryCalcSavePass=true;
+  entryCalcSavePass=validEntryForSilentSave();
   let f;
   try{f=collectEntry(lockIt?true:(rosterEdit?null:false))}
   finally{entryCalcSavePass=false}
@@ -8407,8 +8489,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
     if(formUserEdited)saveEntryDraft();
     const ctx=entryReturnContext;setEntryReturnContext(null);
     if(ctx?.view==='flightsView')show('flightsView',{logbookEntryId:ctx.entryId||$('editId').value});
-    else if(ctx?.view==='rosterView')show('rosterView');
-    else show('flightsView');
+    else if(ctx?.view==='rosterView')show('rosterView',{rosterEntryId:ctx.entryId||$('editId').value});
+    else show('flightsView',{logbookEntryId:$('editId').value||''});
   });
   $('entryRosterDeleteBtn')?.addEventListener('click',deleteRosterEntryActivity);
   $('acarsImportBtn')?.addEventListener('click',()=>{importAcarsIntoOpenFlight()});

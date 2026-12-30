@@ -1450,7 +1450,6 @@ export function projectPayrollReport(result){
   const attributed=new Map();
   const credit = row => Math.max(0,Number(row.creditHours)||0);
   const creditLine=lines.find(line=>line.id==='time');
-  const activitySet=new Set(activities);
   const creditItems=ordered([...activities,...trainingRows.filter(row=>row.kind!=='flight'),...positioningRows.filter(row=>!row.separateTime)]);
   const totalCredit=creditItems.reduce((sum,row)=>sum+credit(row),0);
   if(cfg?.variable.time?.basis==='creditHours'&&Number(creditLine?.amount)&&
@@ -1460,7 +1459,8 @@ export function projectPayrollReport(result){
       for(const row of creditItems){
         cumulative+=credit(row);
         const amount=tierMoney(cumulative,cfg.paymentTiers).amount;
-        if(activitySet.has(row))row.amount=roundMoney(amount-assigned);
+        row.timeAmount=roundMoney(amount-assigned);
+        row.amount=roundMoney((Number(row.amount)||0)+row.timeAmount);
         assigned=amount;
       }
       attributed.set(creditLine,assigned);
@@ -1494,19 +1494,20 @@ export function projectPayrollReport(result){
     if(!trainingDays.has(key))trainingDays.set(key,{date:row.date,symbol:row.symbol,description:row.detail,details:new Set(),creditHours:0,amount:0});
     const day=trainingDays.get(key);
     day.creditHours+=credit(row);
-    day.amount=roundMoney(day.amount+(Number(row.amount)||0));
+    day.amount=roundMoney(day.amount+(Number(row.amount)||0)-(Number(row.timeAmount)||0));
     if(row.sessionDetail)day.details.add(row.sessionDetail);
   }
   const trainingDaily=ordered([...trainingDays.values()].map(day=>({...day,detail:[day.description,...day.details].join(' / ')})));
-  const trainingIds=new Set(trainingRows.map(row=>row.id).filter(Boolean));
-  const flightIds=new Set(flightRows.map(row=>row.id).filter(Boolean));
   const activityRowsById=new Map([...trainingRows,...activities,...positioningRows].filter(row=>row.id).map(row=>[row.id,row]));
   const allCreditRows=(result?.reportAllCreditActivities||[]).map(row=>{
     const display=activityRowsById.get(row.id);
-    return display?{...display,creditHours:row.creditHours}:row;
+    return display?{...display,creditHours:row.creditHours,amount:Number(display.timeAmount)||0}:row;
   });
-  const activityRows=ordered([...new Map([...activities,...allCreditRows].map((row,index)=>[row.id||`row-${index}`,row])).values()])
-    .map(row=>trainingIds.has(row.id)&&!flightIds.has(row.id)?{...row,amount:0}:row);
+  const activityRows=ordered([
+    ...new Map([...activities,...positioningRows,...trainingRows.filter(row=>row.kind!=='flight'),...allCreditRows]
+      .map((row,index)=>[row.id||`row-${index}`,{...row,amount:Number(row.timeAmount)||0}])).values(),
+    ...trainingDaily.map(row=>({...row,creditHours:0,amount:row.amount}))
+  ]);
   // 4) Layover — hours right | money right; cash in parentheses.
   const layover=result?.layoverProjection||result?.lines?.find(l=>l.id==='layover')?.layover;
   const layoverEnabled=cfg?!!cfg.layover?.enabled:!!(layover?.enabled||layover?.trips?.length);
@@ -1628,13 +1629,12 @@ export function renderPayrollCheckPdf(result,{formatDate=value=>value}={}){
     pushTitle(pdfActivityRow('Date','Activity',description,'Qty (CH)',showAmount?'Amount':''),headFill);
     items.forEach(({date,callFromDayOff,symbol,detail,qty,amount},index)=>{
       pushData(pdfActivityRow(dateLabel(date)+(title==='Activities'&&callFromDayOff?'*':''),symbol,detail,
-        qty?fmtHours(qty):'',amount?pdfMoney(amount,currency):''),index%2?fill:fill.map(c=>Math.min(1,c+0.03)));
+        qty?fmtHours(qty):'',title==='Activities'||amount?pdfMoney(amount,currency):''),index%2?fill:fill.map(c=>Math.min(1,c+0.03)));
     });
-    pushTitle(pdfActivityRow('','','Total '+title,hours?fmtHours(hours):'',money!=null?pdfMoney(money,currency):''),headFill,true);
+    pushTitle(pdfActivityRow('','','Total '+title,hours?fmtHours(hours):'',title==='Activities'||money!=null?pdfMoney(money||0,currency):''),headFill,true);
     pushBlank();
   }
   section('Activities',activities,PDF_SECTION_FILL.flight,{routeLayout:true});
-  section('Training',training,PDF_SECTION_FILL.training);
 
   if(layoverItems.length){
     const fill=PDF_SECTION_FILL.layover;
@@ -1656,7 +1656,6 @@ export function renderPayrollCheckPdf(result,{formatDate=value=>value}={}){
     pushBlank();
   }
 
-  section('Positioning',positioning,PDF_SECTION_FILL.positioning,{routeLayout:true,showAmount:false});
 
   if(extraRows.length){
     const fill=PDF_SECTION_FILL.extra;
