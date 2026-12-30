@@ -313,6 +313,76 @@ export function activityPilotModified(row){
   return false;
 }
 
+// Compare the activities inside each duty before falling back to AeroLINE's
+// source IDs. A roster revision can assign new IDs to work already completed.
+export function rosterDutyMatches(existing=[],incoming=[]){
+  const digits=value=>String(value||'').replace(/\D/g,'');
+  const airport=value=>String(value||'').trim().toUpperCase();
+  const minute=value=>/^\d{1,2}:\d{2}$/.test(String(value||''))?Number(value.split(':')[0])*60+Number(value.split(':')[1]):null;
+  const distance=(a,b)=>{const x=minute(a),y=minute(b);return x==null||y==null?null:Math.min(Math.abs(x-y),1440-Math.abs(x-y))};
+  const sameRoute=(a,b)=>airport(a.dep)===airport(b.dep)&&airport(a.arr)===airport(b.arr);
+  const type=row=>String(row?.dutyType||'').trim().toLowerCase();
+  const score=(old,row)=>{
+    if(old.date!==row.date)return 0;
+    const a=type(old),b=type(row);
+    if(a!==b)return 0;
+    if(a==='flight'){
+      if(!digits(old.flightNo)||digits(old.flightNo)!==digits(row.flightNo)||!sameRoute(old,row))return 0;
+      const delta=distance(old.schedOut||old.out,row.schedOut||row.out);
+      return delta!=null&&delta<=90?100-delta/10:0;
+    }
+    if(a==='positioning'){
+      if(old.dep&&row.dep&&airport(old.dep)!==airport(row.dep))return 0;
+      if(old.arr&&row.arr&&airport(old.arr)!==airport(row.arr))return 0;
+      const start=distance(old.schedOut||old.onDuty,row.schedOut||row.onDuty);
+      const end=distance(old.schedIn||old.offDuty,row.schedIn||row.offDuty);
+      return start!=null&&end!=null&&start<=30&&end<=30?90-(start+end)/10:0;
+    }
+    if(a==='day off')return 80;
+    if(a==='standby'||a==='ground duty'||a==='simulator'){
+      if(a==='ground duty'&&String(old.courseType||'')!==String(row.courseType||''))return 0;
+      const start=distance(old.schedOut||old.onDuty,row.schedOut||row.onDuty);
+      const end=distance(old.schedIn||old.offDuty,row.schedIn||row.offDuty);
+      return start!=null&&end!=null&&start<=30&&end<=30?80-(start+end)/10:0;
+    }
+    return 0;
+  };
+  const groups=(rows,old)=>{
+    const byKey=new Map();
+    for(const row of rows){
+      if(!row?.date||!row?.id)continue;
+      const duty=old?(row.dutyRootId||row.dutyControl?.id||row.aerolineBlockId||row.id):(row.aerolineBlockId||row.id);
+      const key=`${row.date}|${duty}`;
+      if(!byKey.has(key))byKey.set(key,{date:row.date,rows:[]});
+      byKey.get(key).rows.push(row);
+    }
+    return [...byKey.values()];
+  };
+  const oldGroups=groups(existing,true),newGroups=groups(incoming,false),usedExisting=new Set(),matches=[];
+  for(const fresh of newGroups){
+    const options=[];
+    for(const old of oldGroups){
+      if(old.date!==fresh.date)continue;
+      const used=new Set(),pairs=[];
+      for(const row of fresh.rows){
+        const ranked=old.rows.filter(item=>!used.has(item)&&!usedExisting.has(item.id)).map(item=>({item,points:score(item,row)})).filter(x=>x.points>0)
+          .sort((a,b)=>Number(b.item.activityStatus==='COMPLETED')-Number(a.item.activityStatus==='COMPLETED')||b.points-a.points);
+        if(!ranked.length)continue;
+        used.add(ranked[0].item);pairs.push({existing:ranked[0].item,incoming:row,points:ranked[0].points});
+      }
+      if(pairs.length)options.push({old,pairs,completed:pairs.filter(x=>x.existing.activityStatus==='COMPLETED').length,
+        points:pairs.reduce((n,x)=>n+x.points,0)});
+    }
+    options.sort((a,b)=>b.completed-a.completed||b.pairs.length-a.pairs.length||b.points-a.points);
+    if(!options.length)continue;
+    const best=options[0],other=options[1];
+    if(other&&best.completed===other.completed&&best.pairs.length===other.pairs.length&&best.points===other.points)continue;
+    for(const pair of best.pairs)usedExisting.add(pair.existing.id);
+    matches.push(...best.pairs);
+  }
+  return matches;
+}
+
 function rosterPeriod(date,today){
   return String(date||'')<String(today||'')?'past':'current';
 }
@@ -348,7 +418,7 @@ export function planRosterReconciliation({existing=[],incoming=[],today,allowDel
     if(!match){inserts.push(record);continue}
     const source=rosterSource(match);
     if(source?.id)recognized.add(source.id);
-    if(rosterPeriod(source?.date,today)==='past'&&activityPilotModified(source)){kept.push(source);continue}
+    if(source?.locked||source?.activityStatus==='COMPLETED'||activityPilotModified(source)){kept.push(source);continue}
     if(item.signature!=null&&match.signature!=null&&String(item.signature)===String(match.signature)){kept.push(source);continue}
     updates.push({existing:source,record});
   }
@@ -357,7 +427,7 @@ export function planRosterReconciliation({existing=[],incoming=[],today,allowDel
     const seen=new Set();
     for(const row of existing){
       const source=rosterSource(row);
-      if(!source?.id||recognized.has(source.id)||seen.has(source.id))continue;
+      if(!source?.id||!source.aerolineKey||source.activityStatus==='COMPLETED'||recognized.has(source.id)||seen.has(source.id))continue;
       seen.add(source.id);
       if(tombstoned(source))continue;
       if(rosterPeriod(source.date,today)==='past'&&activityPilotModified(source)){kept.push(source);continue}
