@@ -650,11 +650,25 @@ export function aggregateDayOffAndHoliday(entries,dates,{entryDutyMins,isFlight,
     holidayDays:workedDates.size,holidayDuties,holidayHours:holidayMinutes/60,holidaySectors};
 }
 
+function assignedAirportStandbyAmountMinutes(entry,{isStby,isFlight,activityById}){
+  if(entry?.standbyType!=='airport'||!entry.id||typeof activityById!=='function')return null;
+  const control=entry.dutyControl,ids=control?.memberIds;
+  if(!Array.isArray(ids)||ids.length<2||ids[0]!==entry.id)return null;
+  const members=ids.slice(1).map(activityById);
+  if(members.some(member=>!member)||members.some(isStby)||!members[0].dutyType||!isFlight(members[0]))return null;
+  const firstFlight=members[0],date=String(firstFlight.date||''),clock=String(firstFlight.schedOut||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(clock))return null;
+  const start=Date.parse(control.start),end=Date.parse(`${date}T${clock}:00Z`);
+  if(!Number.isFinite(start)||!Number.isFinite(end)||new Date(end).toISOString().slice(0,10)!==date||end<start)return null;
+  return Math.round((end-start)/60000);
+}
+
 export function aggregateStandby(entries,creditEntries,deps){
-  const {isStby,entryDutyMins,creditMinsForEntry,symbol,label}=deps;
+  const {isStby,entryDutyMins,timeGroupFinalValue,creditMinsForEntry,symbol,label}=deps;
   const bucket=()=>({minutes:0,days:new Set(),count:0});
   const totals={standby:bucket(),homeStandby:bucket(),airportStandby:bucket()};
   const reports=new Map();
+  let airportAmountMinutes=0;
   function add(group,minutes,date){
     group.minutes+=minutes;
     if(date)group.days.add(date);
@@ -663,10 +677,11 @@ export function aggregateStandby(entries,creditEntries,deps){
   for(const entry of entries){
     if(!isStby(entry))continue;
     const kind=standbyKindFromEntry(entry);
-    const minutes=entryDutyMins(entry);
+    const minutes=Number(entry.totalDuty)||entryDutyMins(entry)||timeGroupFinalValue?.(entry,'stbyTime')||0;
     add(totals.standby,minutes,entry.date);
-    // Entries without an explicit category contribute only to the combined summary.
+    // Unclassified historical rows contribute only to the combined summary.
     if(kind==='home'||kind==='airport')add(totals[kind+'Standby'],minutes,entry.date);
+    if(kind==='airport')airportAmountMinutes+=assignedAirportStandbyAmountMinutes(entry,deps)??minutes;
     reports.set(entry,{date:entry.date,id:entry.id,out:entry.out||entry.schedOut||entry.onDuty||'',
       symbol,detail:label,creditHours:creditMinsForEntry(entry,creditEntries)/60});
   }
@@ -676,6 +691,7 @@ export function aggregateStandby(entries,creditEntries,deps){
     facts[prefix+'Days']=group.days.size;
     facts[prefix+'Count']=group.count;
   }
+  facts.airportStandbyAmountHours=airportAmountMinutes/60;
   return {facts,reports};
 }
 
@@ -984,7 +1000,9 @@ export function projectUniversalPayroll({config,factsByMonth,viewMonth,arrears=0
     const modes=settings||cfg.standbyPay;
     if(!(modes?.enabled||modes?.amount?.enabled||modes?.creditHours?.enabled))continue;
     additionalPay('standby-'+kind,label,modes,{
-      kind:'function',fallbacks:standbyQuantityFallbacks(facts,kind)
+      kind:'function',fallbacks:standbyQuantityFallbacks(facts,kind),
+      ...(kind==='airport'&&modes.amount?.basis==='perHour'&&Number.isFinite(facts.airportStandbyAmountHours)
+        ?{amountQuantity:facts.airportStandbyAmountHours}:{})
     });
   }
 

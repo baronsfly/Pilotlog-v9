@@ -31,6 +31,7 @@ export function createCoreRecords({makeActivityId,recordRevision,entryManualFiel
     if(explicit==='DRAFT'&&!source.locked)return ACTIVITY_STATUS.DRAFT;
     const sourceName=String(source.source||'').toLowerCase();
     if(sourceName==='logten')return source.locked?ACTIVITY_STATUS.COMPLETED:ACTIVITY_STATUS.OPEN;
+    if(rawCanonicalType(source.dutyType)==='Flight'&&!source.locked&&(explicit==='PLANNED'||explicit==='PLAN'))return ACTIVITY_STATUS.PLANNED;
     if(source.manualOverride||source.completedAt||source.locked)return ACTIVITY_STATUS.COMPLETED;
     if(origin==='entries'&&legacyActivityField(source,'entry'))return ACTIVITY_STATUS.COMPLETED;
     if(explicit==='COMPLETED'||explicit==='DONE')return ACTIVITY_STATUS.COMPLETED;
@@ -131,6 +132,10 @@ export function createCoreRecords({makeActivityId,recordRevision,entryManualFiel
     const merged=mergeActivityFields(primary,primary===a?b:a);
     merged.recordKind='activity';
     if(merged.source==='logten')merged.activityStatus=merged.locked?ACTIVITY_STATUS.COMPLETED:ACTIVITY_STATUS.OPEN;
+    else if(isFlight(merged)&&!merged.locked){
+      merged.activityStatus=primary.activityStatus;
+      if(merged.activityStatus===ACTIVITY_STATUS.PLANNED)merged.completedAt='';
+    }
     else merged.activityStatus=activityStatusRank(a.activityStatus)>=activityStatusRank(b.activityStatus)?a.activityStatus:b.activityStatus;
     return normalizeCoreActivity(merged,merged.activityCategory==='DUTY'?'duties':'entries');
   }
@@ -169,6 +174,11 @@ export function createCoreRecords({makeActivityId,recordRevision,entryManualFiel
     const merged=mergeActivityFields(primary,secondary);
     merged.locked=!!(a.locked||b.locked);
     if(merged.source==='logten')merged.activityStatus=merged.locked?ACTIVITY_STATUS.COMPLETED:ACTIVITY_STATUS.OPEN;
+    else if(isFlight(merged)&&!merged.locked){
+      const latest=String(a._updatedAt||'')>=String(b._updatedAt||'')?a:b;
+      merged.activityStatus=latest.activityStatus||merged.activityStatus;
+      if(merged.activityStatus===ACTIVITY_STATUS.PLANNED)merged.completedAt='';
+    }
     merged._syncRev=Math.max(recordRevision(a),recordRevision(b));merged._updatedAt=[a._updatedAt,b._updatedAt].filter(Boolean).sort().pop()||new Date().toISOString();return merged;
   }
   function normalizedFlightDigits(v){

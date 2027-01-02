@@ -246,15 +246,15 @@ function nightClock(row,night,deps){
     };
   }catch{return null}
 }
-function nightScope(row,night,deps){
+function selectedNightLocation(code,night,deps){
   if(!night.scope||night.scope==='all')return true;
   const codes=listCodes(night[night.scope]);
-  const applies=code=>{
-    const port=deps.airportLookup?.(code);
-    const aliases=night.scope==='countries'?[port?.country||deps.airportCountry?.(code)]:[code,port?.iata,port?.icao];
-    return aliases.some(value=>value&&codes.includes(String(value).toUpperCase()));
-  };
-  return applies(row.dep)||(night.includeReturnSector&&applies(row.arr));
+  const port=deps.airportLookup?.(code);
+  const aliases=night.scope==='countries'?[port?.country||deps.airportCountry?.(code)]:[code,port?.iata,port?.icao];
+  return aliases.some(value=>value&&codes.includes(String(value).toUpperCase()));
+}
+function nightScope(row,night,deps){
+  return selectedNightLocation(row.dep,night,deps);
 }
 
 function flightInterval(row,deps){
@@ -270,37 +270,30 @@ function flightStart(row){
   const value=row?.date&&clock?Date.parse(`${row.date}T${clock}:00Z`):NaN;
   return Number.isFinite(value)?value:null;
 }
-function airportOnNightList(code,night,deps){
-  const codes=listCodes(night.airports);
-  const port=deps.airportLookup?.(code);
-  return [code,port?.iata,port?.icao].some(value=>value&&codes.includes(String(value).toUpperCase()));
+function sameNightDuty(flight,row){
+  if(row.dutyRootId&&(flight.id===row.dutyRootId||flight.dutyRootId===row.dutyRootId))return true;
+  if(flight.dutyRootId&&row.id===flight.dutyRootId)return true;
+  if(row.dutyControl?.memberIds?.includes(flight.id)||flight.dutyControl?.memberIds?.includes(row.id))return true;
+  return !!(row.aerolineBlockId&&flight.aerolineBlockId&&String(row.aerolineBlockId)===String(flight.aerolineBlockId));
 }
-function sameNightDuty(flight,row,flights){
-  if(row.dutyRootId)return flight.id===row.dutyRootId||flight.dutyRootId===row.dutyRootId;
-  const rowStart=flightStart(row);
-  const roots=flights.filter(item=>item.dutyControl?.state==='OPEN'&&!item.dutyControl.startEntryId&&flightStart(item)!=null&&rowStart!=null&&flightStart(item)<=rowStart)
-    .sort((a,b)=>flightStart(b)-flightStart(a));
-  const root=roots[0];
-  if(!root)return false;
-  if(flight.id===root.id)return true;
-  const start=flightStart(flight),rootStart=flightStart(root);
-  if(start==null||rootStart==null||start<=rootStart||start>rowStart)return false;
-  return !flight.dutyRootId||flight.dutyRootId===root.id;
+function linkedNightReturnOrigin(row,night,deps,flights){
+  const start=flightStart(row);
+  if(start==null||!row?.dep)return null;
+  const earlier=(flights||[]).filter(item=>item&&item.id!==row.id&&(!item.dutyType||item.dutyType==='Flight')&&
+    flightStart(item)!=null&&flightStart(item)<start&&sameNightDuty(item,row))
+    .sort((a,b)=>flightStart(a)-flightStart(b)||String(a.id).localeCompare(String(b.id)));
+  for(let index=earlier.length-1;index>=0;index--){
+    const origin=earlier[index];
+    if(!selectedNightLocation(origin.dep,night,deps))continue;
+    if(earlier.slice(index).some(item=>selectedNightLocation(item.arr,night,deps)))continue;
+    return origin;
+  }
+  return null;
 }
 function linkedReturnShare(row,night,deps){
-  if(!night?.includeReturnSector||night.scope!=='airports'||row?.dutyType&&row.dutyType!=='Flight')return 0;
-  const start=flightStart(row);
-  if(start==null)return 0;
-  const flights=(deps.flights?.()||[]).filter(item=>item&&(!item.dutyType||item.dutyType==='Flight')&&flightStart(item)!=null)
-    .sort((a,b)=>flightStart(a)-flightStart(b)||String(a.id).localeCompare(String(b.id)));
-  const earlier=flights.filter(item=>item.id!==row.id&&flightStart(item)<start&&sameNightDuty(item,row,flights));
-  for(let index=earlier.length-1;index>=0;index--){
-    const origin=earlier[index],share=nightShare(origin,night,deps);
-    if(!(share>0))continue;
-    if([origin,...earlier.slice(index+1)].some(item=>airportOnNightList(item.arr,night,deps)))continue;
-    return share;
-  }
-  return 0;
+  if(!night?.includeReturnSector||!['airports','countries'].includes(night.scope)||row?.dutyType&&row.dutyType!=='Flight')return null;
+  const origin=linkedNightReturnOrigin(row,night,deps,deps.flights?.()||[]);
+  return origin?nightShare(origin,night,deps):null;
 }
 function nightShare(row,night,deps){
   if(!nightScope(row,night,deps))return 0;
@@ -347,8 +340,8 @@ function flightCredit(row,item,base,deps){
   const rule=deps.pay.nightPay;
   const result={minutes:base,night:null};
   if(!rule?.enabled||rejectNightWindows(rule))return result;
-  const own=nightShare(row,rule,deps);
-  const share=Math.max(own,linkedReturnShare(row,rule,deps));
+  const linked=linkedReturnShare(row,rule,deps);
+  const share=linked==null?nightShare(row,rule,deps):linked;
   if(!share)return result;
   if(rule.paidBy==='amount')result.night={amount:Number(rule.amount)};
   else if(base>0&&!item?.premium?.enabled)
@@ -558,19 +551,35 @@ function bindDistance(row,previous,item,deps){
   }
 }
 
-// Explicit Copy uses the current flight rule even if the pay tiers are off.
+// Explicit Copy selects the same stored method and Night calculation as an automatic assignment.
 export function copyEntryCredit(row,settings,deps){
   if(row.locked)return null;
-  if(row.dutyType!=='Flight')return {minutes:copyCreditMinutes(row),night:null};
-  let item=timeContribution('time',primaryRule(row,settings,deps));
-  let duration=item?.source==='fixed'?item.minutes:readNumber(row[item?.source]);
-  if(!(duration>0)){
-    duration=copyCreditMinutes(row);
-    const source=readNumber(row.block)!=null?'block':'schedBlock';
-    item={method:'time',source,rounding:item?.rounding};
+  const automatic={...row,credit:null,
+    manualFields:{...row.manualFields,credit:false},timeOverrides:{...row.timeOverrides,credit:false},
+    fieldSources:{...row.fieldSources,credit:'calculated'}};
+  let items=methodsFor(automatic,settings,deps).filter(Boolean);
+  const method=row.dutyType==='Positioning'?'posTime':'time';
+  let primary=items.find(item=>item.method==='time'||item.method==='posTime');
+  if(!primary){
+    primary=timeContribution(method,primaryRule(automatic,settings,deps));
+    if(primary)items=[primary,...items];
   }
-  const base=timeResult(item,duration);
-  return flightCredit({...row,payContributions:[item]},item,base,deps);
+  let assigned=bindContributions(automatic,null,settings,deps,items);
+  let minutes=readableStoredCredit(assigned);
+  if(minutes==null){
+    const fallback=copyCreditMinutes(row);
+    if(fallback==null)return null;
+    const sources={Flight:['block','schedBlock'],Positioning:['schedBlock','block'],Simulator:['simulatorTime','schedBlock','totalDuty'],Standby:['totalDuty'],'Ground Duty':['totalDuty','block']};
+    const source=(sources[row.dutyType]||['totalDuty','schedBlock']).find(key=>readNumber(row[key])===fallback);
+    if(source){
+      const item={...(primary||{method,tierId:tierIds[method],unit:'min'}),source};
+      items=[item,...items.filter(entry=>entry!==primary)];
+      assigned=bindContributions(automatic,null,settings,deps,items);
+      minutes=readableStoredCredit(assigned);
+    }
+    if(minutes==null)minutes=fallback;
+  }
+  return {minutes,night:assigned.nightDutyCredit??null,contributions:assigned.payContributions||[]};
 }
 
 // Copy a recorded duration once, independently of payment settings.
@@ -631,7 +640,7 @@ export function bindContributions(input,previous,settings,deps,selected=null){
   const roleChanged=same&&(trainingRole(previous)!==trainingRole(row)||
     (row.dutyType==='Ground Duty'&&deps.groundSubtype?.(previous)!==deps.groundSubtype?.(row))||
     (row.dutyType==='Standby'&&standbyKindFromEntry(previous)!==standbyKindFromEntry(row)));
-  const manual=creditIsManual(row)||creditIsManual(previous);
+  const manual=selected===null&&(creditIsManual(row)||creditIsManual(previous));
   if(manual){
     if(previous&&readNumber(previous.credit)!=null&&readNumber(row.credit)==null)row.credit=previous.credit;
     row.manualFields={...(row.manualFields||{}),credit:true};
